@@ -72,6 +72,9 @@ crbuddy watch
 
 🚧 Early development — building the MVP in 2 weeks. See [ROADMAP.md](./ROADMAP.md).
 
+**Resuming work?** Start at [CONTEXT.md](./CONTEXT.md) (30-second handoff)
+then [STATE.md](./STATE.md) (what's done, what's next).
+
 For the team's rules of engagement (autonomy levels, when each role acts, notification policy), see [CHARTER.md](./CHARTER.md).
 
 ---
