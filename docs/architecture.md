@@ -97,23 +97,34 @@ Two surfaces, same backend.
 
 `src/orchestrator/`
 
-- Single Claude Agent SDK instance. The orchestrator's system prompt is the team charter (`CHARTER.md`) + role registry.
+- Single agent runtime built on **`@earendil-works/pi-coding-agent`**
+  (MIT TypeScript SDK). pi gives us: session lifecycle (`createAgentSession`,
+  `SessionManager`), tool definition (`defineTool` + TypeBox), token + tool
+  event streaming (`session.subscribe`), and mid-stream control
+  (`session.steer` / `session.followUp`). Detailed selection rationale and
+  capability map: see `docs/pi-integration.md`.
+- The orchestrator's system prompt is the team charter (`CHARTER.md`) +
+  role registry.
 - When the user sends a message:
   1. Classify intent (`ask` / `review` / `triage` / `brief` / generic).
   2. Decide which agent(s) to invoke and in what order.
   3. Stream each agent's reasoning + tool calls back to the surface layer.
   4. Insert inline action buttons when an agent reaches a 🟡 confirm gate.
-- Sessions are first-class: every conversation is a `Session` row in SQLite, every message persisted.
-- Routing is **deterministic for slash commands** (`/review` → Reviewer directly) but **LLM-mediated for natural language**.
+- Sessions are first-class: pi's `SessionManager` persists them as JSONL
+  files under `~/.crbuddy/sessions/`. The Sessions tab lists and resumes them.
+- Routing is **deterministic for slash commands** (`/review` → Reviewer directly)
+  but **LLM-mediated for natural language**.
 
 ### 3.4 Agent layer
 
 `src/agents/`
 
-Each agent is a Claude Agent SDK sub-agent with:
+Each of the four roles (Watcher / Explorer / Reviewer / Fixer) is a thin
+config wrapper over `pi.createAgentSession`:
 - **System prompt** loaded from `prompts/<name>.md` (versioned, hot-reloadable in dev).
-- **Tool allowlist** — Watcher only gets read tools, Fixer adds write tools, etc.
-- **Memory hooks** — read/write to shared SQLite + vector store.
+- **Tool allowlist** passed via pi's `tools: [...]` option. Watcher only gets read tools, Fixer adds write tools, etc.
+- **Model + thinking level** chosen per role.
+- **Memory hooks** read/write the shared SQLite layer alongside pi's session JSONL.
 
 | Agent     | Status         | Tools allowed                                  | Default autonomy |
 |-----------|----------------|------------------------------------------------|------------------|

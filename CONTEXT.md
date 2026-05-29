@@ -58,6 +58,7 @@ SaaS**.
 | `ROADMAP.md`            | 14-day plan to v0.1 + v0.2+ deferred features                    |
 | `docs/prd.md`           | Product requirements: users, journeys, metrics                   |
 | `docs/architecture.md`  | System architecture: layers, agents, tools, storage              |
+| `docs/pi-integration.md`| Why we chose pi + capability map + flow diagram                  |
 | `docs/ui-spec.md`       | UI spec mirroring the prototype (tokens, components, states)     |
 | `docs/tasks.md`         | ~35 numbered tasks with acceptance criteria                      |
 | `docs/prototype.html`   | Frozen visual reference                                          |

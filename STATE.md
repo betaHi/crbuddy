@@ -8,9 +8,9 @@
 > personally-identifying data in this file or anywhere in source. Use
 > placeholders like `you@example.org` and document via env vars.
 >
-> **Last updated:** 2026-05-29 (session 4)
-> **Current branch:** main
-> **Active session focus:** wire up first real LLM agent (Explorer) using the pi-coding-agent SDK.
+> **Last updated:** 2026-05-29 (session 5)
+> **Current branch:** main (pushed to origin)
+> **Active session focus:** documented pi adoption + capability map; next is the Explorer agent.
 
 ---
 
@@ -53,9 +53,9 @@ the **first real LLM agent** (Explorer), planned on top of the
 ### In progress
 - Picking the agent runtime. Decision: **adopt `pi-coding-agent`** for the
   agent layer instead of writing our own around the raw Anthropic SDK.
-  Rationale: built-in SessionManager (matches our Sessions tab need),
-  built-in tool definition, streaming events, steer/followUp primitives,
-  multi-provider LLM client. MIT, TypeScript, active.
+  Rationale, capability map, end-to-end request diagram, and role→pi-config
+  mapping all live in **`docs/pi-integration.md`**. Architecture doc updated
+  to reflect the switch (§3.3 + §3.4 of `docs/architecture.md`).
 
 ### Not started
 - LLM agent integration (next milestone — see §2).
