@@ -59,6 +59,7 @@ SaaS**.
 | `docs/prd.md`           | Product requirements: users, journeys, metrics                   |
 | `docs/architecture.md`  | System architecture: layers, agents, tools, storage              |
 | `docs/pi-integration.md`| Why we chose pi + capability map + flow diagram                  |
+| `docs/pi-是什么.md`     | 5-分钟中文版"pi 在 crbuddy 里干什么"                              |
 | `docs/ui-spec.md`       | UI spec mirroring the prototype (tokens, components, states)     |
 | `docs/tasks.md`         | ~35 numbered tasks with acceptance criteria                      |
 | `docs/prototype.html`   | Frozen visual reference                                          |
