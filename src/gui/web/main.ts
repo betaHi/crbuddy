@@ -192,11 +192,121 @@ function wireNav(): void {
 let _emptyState!: HTMLElement;
 let _msgList!: HTMLElement;
 let _composer!: HTMLTextAreaElement;
+let _streaming = false;
 
-function revealDemoConversation(): void {
+function ensureChatVisible(): void {
   _emptyState.style.display = 'none';
+  if (_msgList.dataset.cleared !== 'true') {
+    // Drop the demo conversation that the template ships with.
+    _msgList.innerHTML = '';
+    _msgList.dataset.cleared = 'true';
+  }
   _msgList.style.display = 'block';
-  _composer.value = '';
+}
+
+function appendUserMessage(text: string): void {
+  const div = document.createElement('div');
+  div.className = 'msg';
+  div.innerHTML = `
+    <div class="msg-head">
+      <div class="msg-avatar user">Y</div>
+      <span class="msg-name">You</span>
+      <span class="msg-time">just now</span>
+    </div>
+    <div class="msg-body"><p></p></div>`;
+  div.querySelector('p')!.textContent = text;
+  _msgList.appendChild(div);
+  scrollChatToBottom();
+}
+
+function appendAgentMessage(name: string): { body: HTMLElement; addTool(name: string): HTMLElement } {
+  const div = document.createElement('div');
+  div.className = 'msg';
+  const cls =
+    name.toLowerCase().includes('explorer') ? 'expl'
+    : name.toLowerCase().includes('watcher') ? 'watch'
+    : name.toLowerCase().includes('reviewer') ? 'rev'
+    : name.toLowerCase().includes('fixer') ? 'fix'
+    : 'orch';
+  const initial = name.charAt(0).toUpperCase();
+  div.innerHTML = `
+    <div class="msg-head">
+      <div class="msg-avatar ${cls}">${initial}</div>
+      <span class="msg-name"></span>
+      <span class="msg-time">just now</span>
+    </div>
+    <div class="msg-body"></div>`;
+  div.querySelector('.msg-name')!.textContent = name;
+  const body = div.querySelector('.msg-body') as HTMLElement;
+  _msgList.appendChild(div);
+  scrollChatToBottom();
+  return {
+    body,
+    addTool(toolName: string) {
+      const t = document.createElement('div');
+      t.className = 'tool-call';
+      const b = document.createElement('b');
+      b.textContent = toolName;
+      t.appendChild(b);
+      body.appendChild(t);
+      scrollChatToBottom();
+      return t;
+    },
+  };
+}
+
+function scrollChatToBottom(): void {
+  const scroll = document.querySelector<HTMLElement>('.chat-scroll');
+  if (scroll) scroll.scrollTop = scroll.scrollHeight;
+}
+
+async function sendPrompt(text: string): Promise<void> {
+  if (_streaming) return;
+  _streaming = true;
+  _composer.disabled = true;
+  ensureChatVisible();
+  appendUserMessage(text);
+  const agent = appendAgentMessage('Explorer');
+  // The streamed text accumulates into a single <p>.
+  const textParagraph = document.createElement('p');
+  textParagraph.textContent = '';
+  agent.body.appendChild(textParagraph);
+
+  try {
+    const { streamChat } = await import('./backend.js');
+    for await (const ev of streamChat(text)) {
+      switch (ev.kind) {
+        case 'agent':
+          // Already rendered the bubble; could update name/time here if needed.
+          break;
+        case 'tool':
+          agent.addTool(ev.name);
+          break;
+        case 'tool_end':
+          // Could mark the chip as ok/err; for now we no-op.
+          break;
+        case 'delta':
+          textParagraph.textContent = (textParagraph.textContent ?? '') + ev.text;
+          scrollChatToBottom();
+          break;
+        case 'error':
+          textParagraph.textContent =
+            (textParagraph.textContent ?? '') +
+            (textParagraph.textContent ? '\n\n' : '') +
+            `⚠ ${ev.message}`;
+          break;
+        case 'done':
+          // stream complete
+          break;
+      }
+    }
+  } catch (err) {
+    textParagraph.textContent += `\n⚠ ${String(err instanceof Error ? err.message : err)}`;
+  } finally {
+    _streaming = false;
+    _composer.disabled = false;
+    _composer.focus();
+  }
 }
 
 function wireSuggestionsAndComposer(): void {
@@ -207,15 +317,19 @@ function wireSuggestionsAndComposer(): void {
   $$('.suggest').forEach((s) => {
     s.addEventListener('click', () => {
       const text = (s as HTMLElement).dataset.prompt ?? '';
-      _composer.value = text;
-      revealDemoConversation();
+      _composer.value = '';
+      void sendPrompt(text);
     });
   });
 
   _composer.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (_composer.value.trim()) revealDemoConversation();
+      const text = _composer.value.trim();
+      if (!text) return;
+      _composer.value = '';
+      _composer.style.height = 'auto';
+      void sendPrompt(text);
     }
   });
 

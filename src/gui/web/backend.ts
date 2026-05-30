@@ -16,8 +16,64 @@ export async function fetchWork(email?: string): Promise<WorkResponse> {
   return (await r.json()) as WorkResponse;
 }
 
-export async function fetchHealth(): Promise<{ ok: boolean; defaultEmail: string | null }> {
+export interface HealthResponse {
+  ok: boolean;
+  defaultEmail: string | null;
+  bridge?: { baseURL: string | null; model: string | null };
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
   const r = await fetch('/api/health');
   if (!r.ok) throw new Error(`/api/health ${r.status}`);
   return r.json();
+}
+
+// ─── chat streaming ──────────────────────────────────────────────
+
+export type ChatEvent =
+  | { kind: 'agent'; name: string; time: string }
+  | { kind: 'delta'; text: string }
+  | { kind: 'tool'; name: string }
+  | { kind: 'tool_end'; name: string; ok: boolean }
+  | { kind: 'done' }
+  | { kind: 'error'; message: string };
+
+/**
+ * Send a prompt to /api/chat and yield SSE events as they arrive.
+ * Caller should `for await` and switch on event.kind to update the UI.
+ */
+export async function* streamChat(prompt: string, signal?: AbortSignal): AsyncGenerator<ChatEvent> {
+  const r = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt }),
+    signal,
+  });
+  if (!r.ok || !r.body) {
+    throw new Error(`/api/chat ${r.status}`);
+  }
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let split: number;
+    // SSE frames split on blank lines.
+    while ((split = buffer.indexOf('\n\n')) >= 0) {
+      const frame = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      for (const line of frame.split('\n')) {
+        if (!line.startsWith('data: ')) continue;
+        const payload = line.slice(6);
+        if (!payload) continue;
+        try {
+          yield JSON.parse(payload) as ChatEvent;
+        } catch {
+          // ignore unparsable frames
+        }
+      }
+    }
+  }
 }

@@ -8,9 +8,9 @@
 > personally-identifying data in this file or anywhere in source. Use
 > placeholders like `you@example.org` and document via env vars.
 >
-> **Last updated:** 2026-05-29 (session 5)
+> **Last updated:** 2026-05-29 (session 6)
 > **Current branch:** main (pushed to origin)
-> **Active session focus:** documented pi adoption + capability map; next is the Explorer agent.
+> **Active session focus:** ✅ Explorer agent wired through pi to the Copilot bridge — Home composer now streams real LLM answers. Next: bridge config doc + Chromium tools for Explorer.
 
 ---
 
@@ -51,11 +51,25 @@ the **first real LLM agent** (Explorer), planned on top of the
   as `soon` (disabled) so the path forward is obvious.
 
 ### In progress
-- Picking the agent runtime. Decision: **adopt `pi-coding-agent`** for the
-  agent layer instead of writing our own around the raw Anthropic SDK.
-  Rationale, capability map, end-to-end request diagram, and role→pi-config
-  mapping all live in **`docs/pi-integration.md`**. Architecture doc updated
-  to reflect the switch (§3.3 + §3.4 of `docs/architecture.md`).
+- The Explorer agent is alive end-to-end:
+  - `src/server/agents/explorer.ts` builds a pi `createAgentSession` with an
+    Anthropic model whose `baseUrl` is overridden from `ANTHROPIC_BASE_URL`
+    (so it talks to a local Copilot-style bridge when set, or directly to
+    Anthropic otherwise).
+  - System prompt focuses on Chromium Q&A with cited file:line.
+  - Tools are intentionally off (`noTools: 'all'`). Next milestone: add real
+    Chromium-aware tools (codesearch / gitiles / gerrit.read).
+  - `AuthStorage.inMemory()` + runtime API key — nothing touches `~/.pi/agent`.
+- `POST /api/chat` on the Express server streams Server-Sent Events:
+  `{kind: 'agent'|'delta'|'tool'|'tool_end'|'done'|'error'}`.
+  Falls back to a single `delta` of the final message when the provider
+  returned in one shot instead of streaming.
+- Home composer in the GUI now:
+  - Drops the demo conversation on first send.
+  - Appends a user bubble + an Explorer bubble.
+  - Streams deltas into the bubble in real time.
+  - Disables the input while a turn is in flight; re-enables on done.
+  - Suggestion cards send their prompt instead of revealing the mock convo.
 
 ### Not started
 - LLM agent integration (next milestone — see §2).
@@ -71,36 +85,30 @@ the **first real LLM agent** (Explorer), planned on top of the
 
 ## 2. The next step (what to do when you sit down)
 
-**Milestone:** the Home composer sends real prompts to a real Explorer agent
-and streams a real LLM answer back into the chat.
+**Milestone:** give Explorer real Chromium-aware tools so its answers cite
+actual code (not training-memory file paths).
 
 Concrete sequence:
 
-1. `git status` — confirm working tree matches what STATE.md describes.
-2. `npm install @earendil-works/pi-coding-agent` (and any peer deps it pulls).
-3. Create `src/server/agents/explorer.ts` that:
-   - Builds a `createAgentSession({ ... })` with Anthropic model + a tiny
-     Explorer system prompt (cite file:line when possible, be concise).
-   - Allowlists only safe built-in tools to start (`read`, `bash` off).
-   - Exposes an `askExplorer(prompt: string)` async generator yielding text
-     deltas (port the example shape from pi's SDK docs).
-4. Add `POST /api/chat` to `src/server/index.ts` that streams deltas back as
-   Server-Sent Events.
-5. Wire the Home composer:
-   - On Enter, reveal the chat thread, append a user message, then append
-     an empty Explorer message and incrementally append the streamed deltas.
-   - Replace the demo conversation with the live one.
-6. Update STATE.md and commit.
+1. Add `src/server/clients/codesearch.ts` (cs.chromium.org REST or scrape)
+   and `src/server/clients/gitiles.ts` (gitiles.chromium.org raw + log).
+2. Wrap each as a pi `defineTool({ name, parameters, execute })` in
+   `src/server/agents/tools/`.
+3. In `explorer.ts`, drop `noTools: 'all'` and instead pass
+   `customTools: [codesearch, gitiles]` plus an explicit
+   `tools: ['codesearch', 'gitiles']` allowlist.
+4. Surface tool events in the GUI more visibly (the chip already exists; add
+   a tiny status word like "✓ done").
+5. Update STATE.md and commit.
 
-After that milestone, the natural follow-ups are:
+After tools land, the next big block is **session persistence**:
 
-- Persist sessions via pi's `SessionManager` to disk under
-  `~/.crbuddy/sessions/` (replaces our planned SQLite session table for v0.1).
-- Wire the Sessions tab to list those files and resume on click.
-- Wrap our existing `gerrit.ts` client as a pi `defineTool` so Explorer can
-  cite real CLs.
-- Add a Code Search client + tool so Explorer can ground answers in real
-  files.
+- Swap `SessionManager.inMemory()` → `SessionManager.create(cwd)` so every
+  conversation lands in `~/.pi/agent/sessions/*.jsonl`.
+- The Sessions tab lists those files and resumes one on click.
+
+Then we can finally make Watcher / Reviewer / Fixer real (each is the same
+shape as Explorer with a different prompt + tool set).
 
 ---
 
@@ -166,7 +174,14 @@ multi-provider.
   data in source or in this file. Use placeholders.
 - User email lives in `CRBUDDY_EMAIL` env var.
 - Local checkout path lives in `CRBUDDY_CHECKOUT` env var (not used yet).
-- Anthropic key lives in `ANTHROPIC_API_KEY` env var (needed for §2).
+- Anthropic / bridge config lives in env vars (set by your shell rc, the
+  bridge process, or `.env.local`):
+  - `ANTHROPIC_BASE_URL` — when set, pi-ai's Anthropic provider is
+    redirected to this URL. Default: `https://api.anthropic.com`.
+  - `ANTHROPIC_AUTH_TOKEN` (or `ANTHROPIC_API_KEY`) — credential. Whatever
+    the bridge or real Anthropic requires.
+  - `ANTHROPIC_MODEL` — display name from the bridge; `explorer.ts` normalizes
+    it down to a pi-known canonical id (opus / sonnet / haiku).
 - `.env.local` (git-ignored) is fine for personal overrides. Do not commit it.
 
 ---
@@ -174,8 +189,11 @@ multi-provider.
 ## 6. What works right now (verified commands)
 
 ```bash
-# Both servers (vite + express) with HMR
-export CRBUDDY_EMAIL=you@example.org    # any Chromium-contributor email
+# Both servers (vite + express) with HMR.
+# If a Copilot/Anthropic-compatible bridge is running locally, set ANTHROPIC_BASE_URL
+# (e.g. http://127.0.0.1:4142) so pi-ai routes through it. The bridge also
+# ships ANTHROPIC_AUTH_TOKEN and ANTHROPIC_MODEL; those are read automatically.
+export CRBUDDY_EMAIL=you@example.org
 npm run dev
 # → http://localhost:5173  (GUI)
 # → http://localhost:5174  (API, also proxied at /api on 5173)
@@ -183,22 +201,21 @@ npm run dev
 # Production build (frontend only for now)
 npx vite build                       # outputs dist/web/
 
-# Typecheck (covers GUI + server)
+# Typecheck (covers GUI + server + Explorer)
 npx tsc --noEmit
 
 # API smoke tests (with the dev server running)
 curl -s http://localhost:5173/api/health
 curl -s http://localhost:5173/api/work | head -c 200
 
-# Direct Gerrit probe (no server needed)
-EMAIL=you@example.org
-curl -s "https://chromium-review.googlesource.com/changes/?q=owner:$EMAIL+status:open&n=5" \
-  | tail -c +6 | python3 -m json.tool | head -40
+# Real Explorer round-trip via the bridge
+curl -sN -X POST http://localhost:5173/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"In one sentence, what does NavigationRequest::OnResponseStarted do?"}'
 ```
 
-When `CRBUDDY_EMAIL` is set to a real Chromium contributor address, the My
-work view should render dozens of rows grouped by status with clickable
-links into Gerrit.
+When `ANTHROPIC_BASE_URL` is set to a working bridge, `/api/chat` returns
+a stream of SSE frames that the GUI Home composer renders token by token.
 
 ---
 

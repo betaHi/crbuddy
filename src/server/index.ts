@@ -2,15 +2,102 @@
 // proxies these through Vite). No auth in v0.1 — only public endpoints.
 
 import express from 'express';
+import { createExplorer } from './agents/explorer.js';
 import { GERRIT_BASE, listOpenOwnedCLs, listOwnedCLs, listReviewQueue } from './clients/gerrit.js';
 import type { GerritChange } from './clients/gerrit.js';
 
 const app = express();
+app.use(express.json({ limit: '64kb' }));
 const PORT = Number(process.env.CRBUDDY_API_PORT ?? 5174);
 const DEFAULT_EMAIL = process.env.CRBUDDY_EMAIL ?? '';
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, defaultEmail: DEFAULT_EMAIL || null });
+  res.json({
+    ok: true,
+    defaultEmail: DEFAULT_EMAIL || null,
+    bridge: {
+      baseURL: process.env.ANTHROPIC_BASE_URL ?? null,
+      model:   process.env.ANTHROPIC_MODEL ?? null,
+    },
+  });
+});
+
+/**
+ * POST /api/chat   body: { prompt: string }
+ * Streams Explorer's response as text/event-stream.
+ *
+ * Each SSE message is a JSON object with one of:
+ *   { kind: "agent", name, time }              — message header
+ *   { kind: "delta", text }                    — token delta
+ *   { kind: "tool",  name, args? }             — tool starting
+ *   { kind: "tool_end", name, ok }             — tool finished
+ *   { kind: "done" }                           — turn complete
+ *   { kind: "error", message }                 — fatal error
+ */
+app.post('/api/chat', async (req, res) => {
+  const prompt = String((req.body && req.body.prompt) ?? '').trim();
+  if (!prompt) {
+    res.status(400).json({ error: 'missing prompt' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const send = (obj: unknown) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+
+  let explorer: Awaited<ReturnType<typeof createExplorer>> | null = null;
+  let unsubscribe: (() => void) | null = null;
+
+  const cleanup = () => {
+    try { unsubscribe?.(); } catch {}
+    try { explorer?.dispose(); } catch {}
+    explorer = null;
+  };
+
+  req.on('close', cleanup);
+
+  try {
+    explorer = await createExplorer();
+    send({ kind: 'agent', name: 'Explorer', time: 'now' });
+
+    let sawDelta = false;
+    let lastFinalText = '';
+
+    unsubscribe = explorer.session.subscribe((event: any) => {
+      if (event.type === 'message_update') {
+        const am = event.assistantMessageEvent;
+        if (am?.type === 'text_delta' && typeof am.delta === 'string') {
+          sawDelta = true;
+          send({ kind: 'delta', text: am.delta });
+        }
+      } else if (event.type === 'message_end' && event.message) {
+        // If pi didn't stream (e.g. provider returned in one shot), use the final text.
+        if (!sawDelta) {
+          const text = collectMessageText(event.message);
+          if (text && text !== lastFinalText) {
+            lastFinalText = text;
+            send({ kind: 'delta', text });
+          }
+        }
+      } else if (event.type === 'tool_execution_start') {
+        send({ kind: 'tool', name: event.toolName ?? 'tool' });
+      } else if (event.type === 'tool_execution_end') {
+        send({ kind: 'tool_end', name: event.toolName ?? 'tool', ok: !event.isError });
+      }
+    });
+
+    await explorer.session.prompt(prompt);
+    send({ kind: 'done' });
+    res.end();
+  } catch (err) {
+    send({ kind: 'error', message: String(err instanceof Error ? err.message : err) });
+    res.end();
+  } finally {
+    cleanup();
+  }
 });
 
 /**
@@ -54,6 +141,23 @@ app.get('/api/cls', async (req, res) => {
     res.status(502).json({ error: String(err) });
   }
 });
+
+/** Extract text from an assistant message regardless of internal shape. */
+function collectMessageText(message: any): string {
+  if (!message) return '';
+  const role = message.role;
+  if (role && role !== 'assistant') return '';
+  const content = message.content;
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((block: any) => {
+      if (typeof block === 'string') return block;
+      if (block?.type === 'text' && typeof block.text === 'string') return block.text;
+      return '';
+    })
+    .join('');
+}
 
 function toRow(c: GerritChange, role: 'owner' | 'reviewer') {
   const status = c.status; // NEW | MERGED | ABANDONED
