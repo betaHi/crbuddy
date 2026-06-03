@@ -37,13 +37,14 @@ Style:
 You currently have no live tools, so answer from your training knowledge.
 Tools (codesearch, gitiles, git blame) are coming next milestone.`;
 
-function pickModelId(): 'claude-opus-4-5' | 'claude-sonnet-4-5' | 'claude-haiku-4-5' {
+function pickModelId(): 'claude-opus-4-7' | 'claude-sonnet-4-5' | 'claude-haiku-4-5' {
   // Bridge sets ANTHROPIC_MODEL to something like "claude-opus-4.7-[1m]".
-  // pi only knows about the canonical model IDs, so we normalize.
+  // pi only knows about canonical IDs (claude-opus-4-7 / -4-6 / -4-5, etc.);
+  // we map the bridge's free-form name down to one we know exists.
   const raw = (process.env.ANTHROPIC_MODEL ?? '').toLowerCase();
-  if (raw.includes('opus')) return 'claude-opus-4-5';
+  if (raw.includes('opus')) return 'claude-opus-4-7';
   if (raw.includes('haiku')) return 'claude-haiku-4-5';
-  // Default — most balanced choice for Q&A.
+  // Default — best balance of cost / quality for Q&A.
   return 'claude-sonnet-4-5';
 }
 

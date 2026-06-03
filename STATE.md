@@ -256,9 +256,11 @@ Notes:
 - The bridge accepts `x-api-key`, `Authorization: Bearer`, and even no auth
   header at all — any string in `ANTHROPIC_AUTH_TOKEN` works (`dummy` is fine).
 - pi's `getModel('anthropic', ...)` only knows canonical IDs
-  (`claude-opus-4-5`, `claude-sonnet-4-5`, `claude-haiku-4-5`). The bridge's
-  `ANTHROPIC_MODEL` (e.g. `claude-opus-4.7-[1m]`) is normalized down to one
-  of those by `pickModelId()` in `explorer.ts`.
+  (e.g. `claude-opus-4-7`, `claude-opus-4-6`, `claude-opus-4-5`,
+  `claude-sonnet-4-5`, `claude-haiku-4-5`). The bridge's `ANTHROPIC_MODEL`
+  (e.g. `claude-opus-4.7-[1m]`) is normalized down to one of those by
+  `pickModelId()` in `explorer.ts`. **Current default for opus matches:
+  `claude-opus-4-7` (1M context window).**
 - We override `model.baseUrl` in `explorer.ts` whenever `ANTHROPIC_BASE_URL`
   is set, so the same code path also works when you switch to a real key
   later — just unset `ANTHROPIC_BASE_URL` and set `ANTHROPIC_API_KEY`.
