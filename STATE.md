@@ -221,6 +221,48 @@ multi-provider.
     it down to a pi-known canonical id (opus / sonnet / haiku).
 - `.env.local` (git-ignored) is fine for personal overrides. Do not commit it.
 
+### 5.1 New-machine setup (bridge mode — what the project author uses)
+
+We don't have a paid Anthropic key during dev; we route everything through a
+local Copilot→Anthropic proxy. To reproduce on a new machine:
+
+```bash
+# 1. Start the bridge in a separate terminal. Keep it running.
+npx betahi-copilot-bridge@latest start
+#    Default listen: http://127.0.0.1:4142
+#    It also exports ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL
+#    for any shell that inherits its env.
+
+# 2. In your shell rc (~/.zshrc / ~/.bashrc), keep crbuddy's identity:
+export CRBUDDY_EMAIL=you@example.org
+
+# 3. Sanity-check the bridge before launching crbuddy:
+curl -s -X POST "$ANTHROPIC_BASE_URL/v1/messages" \
+  -H "x-api-key: $ANTHROPIC_AUTH_TOKEN" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model":"'"$ANTHROPIC_MODEL"'","max_tokens":20,
+       "messages":[{"role":"user","content":"hi"}]}' | head -c 200
+# expect: {"id":...,"content":[{"type":"text","text":"Hi..."}],...}
+
+# 4. Boot crbuddy. Both vite and express read env automatically.
+cd /path/to/crbuddy && npm install && npm run dev
+```
+
+If `ANTHROPIC_BASE_URL` is unset, `explorer.ts` will try real `api.anthropic.com`
+and need a real `ANTHROPIC_API_KEY`. The bridge path is the default dev mode.
+
+Notes:
+- The bridge accepts `x-api-key`, `Authorization: Bearer`, and even no auth
+  header at all — any string in `ANTHROPIC_AUTH_TOKEN` works (`dummy` is fine).
+- pi's `getModel('anthropic', ...)` only knows canonical IDs
+  (`claude-opus-4-5`, `claude-sonnet-4-5`, `claude-haiku-4-5`). The bridge's
+  `ANTHROPIC_MODEL` (e.g. `claude-opus-4.7-[1m]`) is normalized down to one
+  of those by `pickModelId()` in `explorer.ts`.
+- We override `model.baseUrl` in `explorer.ts` whenever `ANTHROPIC_BASE_URL`
+  is set, so the same code path also works when you switch to a real key
+  later — just unset `ANTHROPIC_BASE_URL` and set `ANTHROPIC_API_KEY`.
+
 ---
 
 ## 6. What works right now (verified commands)
