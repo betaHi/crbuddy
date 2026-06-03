@@ -28,6 +28,23 @@ export async function fetchHealth(): Promise<HealthResponse> {
   return r.json();
 }
 
+export interface CommentItem {
+  file: string;
+  line: number | null;
+  author: string;
+  message: string;
+  updated: string | null;
+  patchSet: number | null;
+  url: string;
+}
+
+export async function fetchComments(clNumber: number): Promise<CommentItem[]> {
+  const r = await fetch(`/api/cl/${clNumber}/comments`);
+  if (!r.ok) throw new Error(`/api/cl/${clNumber}/comments ${r.status}`);
+  const j = (await r.json()) as { comments: CommentItem[] };
+  return j.comments;
+}
+
 // ─── chat streaming ──────────────────────────────────────────────
 
 export type ChatEvent =

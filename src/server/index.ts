@@ -3,7 +3,13 @@
 
 import express from 'express';
 import { createExplorer } from './agents/explorer.js';
-import { GERRIT_BASE, listOpenOwnedCLs, listOwnedCLs, listReviewQueue } from './clients/gerrit.js';
+import {
+  GERRIT_BASE,
+  getChangeComments,
+  listOpenOwnedCLs,
+  listOwnedCLs,
+  listReviewQueue,
+} from './clients/gerrit.js';
 import type { GerritChange } from './clients/gerrit.js';
 
 const app = express();
@@ -118,6 +124,45 @@ app.get('/api/work', async (req, res) => {
       fetchedAt: new Date().toISOString(),
       rows: [...owned.map(c => toRow(c, 'owner')), ...reviewing.map(c => toRow(c, 'reviewer'))],
     });
+  } catch (err) {
+    res.status(502).json({ error: String(err) });
+  }
+});
+
+/**
+ * GET /api/cl/:number/comments
+ * Returns unresolved comments for a CL, flattened across files.
+ */
+app.get('/api/cl/:number/comments', async (req, res) => {
+  const num = Number(req.params.number);
+  if (!Number.isFinite(num)) return res.status(400).json({ error: 'invalid CL number' });
+  try {
+    const grouped = await getChangeComments(num);
+    const flat: Array<{
+      file: string;
+      line: number | null;
+      author: string;
+      message: string;
+      updated: string | null;
+      patchSet: number | null;
+      url: string;
+    }> = [];
+    for (const [file, items] of Object.entries(grouped)) {
+      for (const c of items) {
+        if (!c.unresolved) continue;
+        flat.push({
+          file,
+          line: typeof c.line === 'number' ? c.line : null,
+          author: c.author?.name ?? c.author?.email ?? '?',
+          message: c.message ?? '',
+          updated: c.updated ?? null,
+          patchSet: typeof c.patch_set === 'number' ? c.patch_set : null,
+          url: `${GERRIT_BASE}/c/+/${num}/comment/${file === '/PATCHSET_LEVEL' ? '' : ''}`,
+        });
+      }
+    }
+    flat.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''));
+    res.json({ change: num, count: flat.length, comments: flat });
   } catch (err) {
     res.status(502).json({ error: String(err) });
   }

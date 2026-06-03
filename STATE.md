@@ -8,9 +8,10 @@
 > personally-identifying data in this file or anywhere in source. Use
 > placeholders like `you@example.org` and document via env vars.
 >
-> **Last updated:** 2026-05-29 (session 6)
+> **Last updated:** 2026-05-31 (session 7)
 > **Current branch:** main (pushed to origin)
-> **Active session focus:** ✅ Explorer agent wired through pi to the Copilot bridge — Home composer now streams real LLM answers. Next: bridge config doc + Chromium tools for Explorer.
+> **Active session focus:** ✅ Inline unresolved-comments drawer on CL rows.
+> Goal in progress: give Explorer real Chromium-aware tools (codesearch / gitiles / gerrit_read).
 
 ---
 
@@ -23,59 +24,67 @@ clicked, and survives page reloads via hash routing. The next milestone is
 the **first real LLM agent** (Explorer), planned on top of the
 [`pi-coding-agent`](https://github.com/earendil-works/pi) SDK.
 
-### Completed (across sessions 1–4)
+### Completed (across sessions 1–7)
 - Repo scaffold, four product docs (`docs/prd.md`, `docs/architecture.md`,
   `docs/ui-spec.md`, `docs/tasks.md`), and the visual reference
   `docs/prototype.html` (frozen).
+- pi adoption: `docs/pi-integration.md` (English: rationale + capability map
+  + flow diagram + role-to-config mapping); `docs/pi-是什么.md` (Chinese
+  5-minute version).
 - GUI framework at `src/gui/web/` — matches prototype 1:1, vanilla TS modules
   (no SPA framework), served by Vite.
 - Sign-in modal (still mock — see §4 for the OAuth decision).
-- Express API at `src/server/` with `/api/health`, `/api/work`, `/api/cls`.
-- Gerrit REST client at `src/server/clients/gerrit.ts` (unauthenticated for
-  public Chromium data; strips the XSSI `)]}'` prefix).
-- Vite dev proxy `/api → :5174` and `npm run dev` boots both servers via
+- Express API at `src/server/` with `/api/health`, `/api/work`, `/api/cls`,
+  `/api/cl/:n/comments`, `/api/chat` (SSE).
+- Gerrit REST client at `src/server/clients/gerrit.ts` (unauthenticated;
+  strips XSSI prefix). Covers: list owned CLs by status, review queue,
+  per-CL comments.
+- Vite dev proxy `/api → :5174`; `npm run dev` boots both servers via
   `concurrently` + `tsx watch`.
 - Real Gerrit data verified end-to-end against a Chromium contributor
-  identity (set via `CRBUDDY_EMAIL`): returns the full CL set across
-  NEW / MERGED / ABANDONED.
-- My work view: status pills, click-through to Gerrit (`window.open` to the
-  CL URL), absolute dates with full ISO tooltip on hover, age column wide
-  enough for `YYYY-MM-DD` and pinned to no-wrap.
+  identity (set via `CRBUDDY_EMAIL`).
+- My work view: status pills, click-through to Gerrit, absolute dates with
+  full ISO tooltip on hover, age column pinned no-wrap.
+- **Inline unresolved-comments drawer**: rows with `N unresolved` get a ▸
+  chevron; clicking the row expands to show every unresolved comment
+  (file:line, PS#, author, date, full message) pulled live from Gerrit.
+  Re-click collapses; chevron rotates 90° when open.
 - Tab routing: each view writes `#home|#work|#inbox|#sessions` so refresh
   keeps you where you were.
-- Per-view refresh hook: clicking "My work" always re-fetches, so timing
-  bugs around hydrate-on-load can't strand the view empty.
-- Renamed `src/gui/web/api.ts` → `backend.ts` to dodge the `/api`
-  Vite proxy collision that was causing a blank page on first load.
+- Per-view refresh hook: clicking "My work" always re-fetches.
+- Renamed `src/gui/web/api.ts` → `backend.ts` (was colliding with `/api` proxy).
 - Tab cleanup: removed redundant "All", marked "Bugs" and "Agent-handled"
-  as `soon` (disabled) so the path forward is obvious.
-
-### In progress
-- The Explorer agent is alive end-to-end:
+  as `soon` (disabled).
+- Explorer agent end-to-end via pi + Copilot/Anthropic bridge:
   - `src/server/agents/explorer.ts` builds a pi `createAgentSession` with an
-    Anthropic model whose `baseUrl` is overridden from `ANTHROPIC_BASE_URL`
-    (so it talks to a local Copilot-style bridge when set, or directly to
-    Anthropic otherwise).
-  - System prompt focuses on Chromium Q&A with cited file:line.
-  - Tools are intentionally off (`noTools: 'all'`). Next milestone: add real
-    Chromium-aware tools (codesearch / gitiles / gerrit.read).
-  - `AuthStorage.inMemory()` + runtime API key — nothing touches `~/.pi/agent`.
-- `POST /api/chat` on the Express server streams Server-Sent Events:
-  `{kind: 'agent'|'delta'|'tool'|'tool_end'|'done'|'error'}`.
-  Falls back to a single `delta` of the final message when the provider
-  returned in one shot instead of streaming.
-- Home composer in the GUI now:
-  - Drops the demo conversation on first send.
-  - Appends a user bubble + an Explorer bubble.
-  - Streams deltas into the bubble in real time.
-  - Disables the input while a turn is in flight; re-enables on done.
+    Anthropic model whose `baseUrl` is overridden from `ANTHROPIC_BASE_URL`.
+  - System prompt focuses on Chromium Q&A with file:line citations.
+  - `AuthStorage.inMemory()` + runtime API key — no keychain, no disk writes.
+  - Currently `noTools: 'all'` — answers from training memory only.
+- `POST /api/chat` streams SSE: `{kind: 'agent'|'delta'|'tool'|'tool_end'|'done'|'error'}`.
+  Falls back to one `delta` of final text when provider returned non-streaming.
+- Home composer:
+  - Clears demo conversation on first send.
+  - Appends user bubble + Explorer bubble.
+  - Streams deltas in real time, disables input mid-turn.
   - Suggestion cards send their prompt instead of revealing the mock convo.
 
+### In progress
+- **Goal**: give Explorer real Chromium-aware tools so its answers cite
+  actual files/CLs instead of guessing. Probed public endpoints; settled on:
+  - `gitiles raw` (`?format=TEXT` + base64 decode) for `readFile` — works.
+  - `gitiles log` without a path filter for `log(ref)` — works.
+    (Per-path log requires auth; skip.)
+  - cs.chromium.org has no clean public REST → approximate "codesearch" via
+    Gerrit `file:` query (Gerrit REST is already unauth-friendly).
+  - Reuse existing `gerrit.ts` for `gerrit_read` tool.
+
 ### Not started
-- LLM agent integration (next milestone — see §2).
-- Sessions tab → real conversation history (depends on pi SessionManager).
-- Inbox → real data (unresolved Gerrit comments as a proxy until we have
-  the Issue Tracker, which needs OAuth — deferred).
+- Tool wiring itself (codesearch / gitiles / gerrit_read as pi `defineTool`s
+  + Explorer allowlist + chip args in SSE/UI). See §2.
+- Sessions tab → real conversation history (depends on pi SessionManager,
+  flip from in-memory to disk).
+- Inbox → real data beyond CL comments.
 - Activity panel "Now" — depends on real agents.
 - Real OAuth for sign-in.
 - Local checkout integration (git blame, codesearch).
@@ -85,21 +94,38 @@ the **first real LLM agent** (Explorer), planned on top of the
 
 ## 2. The next step (what to do when you sit down)
 
-**Milestone:** give Explorer real Chromium-aware tools so its answers cite
-actual code (not training-memory file paths).
+**Milestone:** finish the in-progress goal — give Explorer real
+Chromium-aware tools so its answers cite actual code, not training memory.
 
-Concrete sequence:
+Concrete sequence (the in-progress `/goal` for this milestone is recorded
+in the conversation history; restate it on the new machine):
 
-1. Add `src/server/clients/codesearch.ts` (cs.chromium.org REST or scrape)
-   and `src/server/clients/gitiles.ts` (gitiles.chromium.org raw + log).
-2. Wrap each as a pi `defineTool({ name, parameters, execute })` in
-   `src/server/agents/tools/`.
-3. In `explorer.ts`, drop `noTools: 'all'` and instead pass
-   `customTools: [codesearch, gitiles]` plus an explicit
-   `tools: ['codesearch', 'gitiles']` allowlist.
-4. Surface tool events in the GUI more visibly (the chip already exists; add
-   a tiny status word like "✓ done").
-5. Update STATE.md and commit.
+1. Add `src/server/clients/codesearch.ts`. cs.chromium.org has no clean
+   public REST, so approximate "codesearch" via Gerrit's `file:` query
+   (Gerrit REST already unauth-friendly). Return up to N
+   `{path, line?, snippet}` hits.
+2. Add `src/server/clients/gitiles.ts`:
+   - `readFile(path, ref='refs/heads/main')` →
+     `GET /chromium/src/+/<ref>/<path>?format=TEXT` then base64-decode.
+   - `log(ref='refs/heads/main', n=5)` →
+     `GET /chromium/src/+log/<ref>?format=JSON&n=N` (strip XSSI prefix).
+     **Per-path log requires auth — skip it.**
+3. Add `src/server/agents/tools/{codesearch,gitiles,gerrit-read}.ts`
+   wrapping each client as a pi `defineTool({name, label, description,
+   parameters (TypeBox), execute})`. Reuse `gerrit.ts#getChangeComments`
+   and a new `getCL(number)` for `gerrit_read`.
+4. Update `src/server/agents/explorer.ts`:
+   - Drop `noTools: 'all'`.
+   - Pass `customTools: [codesearch, gitiles, gerritRead]` and
+     `tools: ['codesearch', 'gitiles', 'gerrit_read']`.
+   - Update the system prompt: must use tools to ground answers; cite
+     paths/lines/CL numbers actually observed.
+5. Show tool args in the chip:
+   - `src/server/index.ts` `/api/chat`: include `args` (truncated) in the
+     `tool` SSE payload.
+   - `src/gui/web/main.ts` `addTool(...)`: render `<name>(<short args>)`.
+6. Verify: see §6 below for the new curl test.
+7. Update STATE.md (bump "Last updated", §1 / §2 / §6) and commit.
 
 After tools land, the next big block is **session persistence**:
 
@@ -107,8 +133,8 @@ After tools land, the next big block is **session persistence**:
   conversation lands in `~/.pi/agent/sessions/*.jsonl`.
 - The Sessions tab lists those files and resumes one on click.
 
-Then we can finally make Watcher / Reviewer / Fixer real (each is the same
-shape as Explorer with a different prompt + tool set).
+Then we can make Watcher / Reviewer / Fixer real (each is the same shape
+as Explorer with a different prompt + tool set).
 
 ---
 
@@ -118,22 +144,29 @@ shape as Explorer with a different prompt + tool set).
 crbuddy/
 ├── bin/crbuddy.mjs              CLI entry stub (only `help` works)
 ├── package.json                 vite + express + tsx + concurrently
+│                                + @earendil-works/pi-coding-agent + pi-ai
 ├── tsconfig.json                strict TS, includes node types
 ├── vite.config.ts               serves src/gui/web, proxies /api → :5174
-├── README.md  CHARTER.md  ROADMAP.md  STATE.md (this file)
+├── README.md  CONTEXT.md  CHARTER.md  ROADMAP.md  STATE.md (this file)
 ├── docs/
 │   ├── prototype.html           visual source of truth (frozen)
 │   ├── prd.md  architecture.md  ui-spec.md  tasks.md
+│   ├── pi-integration.md        ⭐ pi selection + capability map (EN)
+│   └── pi-是什么.md              ⭐ 5-min Chinese version
 └── src/
     ├── gui/web/
     │   ├── index.html  styles.css
-    │   ├── main.ts              mount + nav + signin + work view hydration
-    │   ├── backend.ts           thin fetch wrappers (fetchWork / fetchHealth)
+    │   ├── main.ts              mount, nav, signin, work + chat hydration,
+    │   │                        comments drawer
+    │   ├── backend.ts           fetchHealth/Work/Comments + streamChat (SSE)
     │   ├── templates.ts  mock.ts  types.ts  dom.ts
     └── server/
         ├── index.ts             express bootstrap, /api/* routes
+        ├── agents/
+        │   └── explorer.ts      pi createAgentSession + Explorer prompt
         └── clients/
-            └── gerrit.ts        Gerrit REST wrapper (unauth)
+            └── gerrit.ts        Gerrit REST wrapper (unauth) — list CLs,
+                                 review queue, per-CL comments
 ```
 
 Coming next (per §2):
@@ -142,9 +175,13 @@ Coming next (per §2):
 └── src/
     └── server/
         ├── agents/
-        │   └── explorer.ts      pi createAgentSession + Explorer prompt
-        └── routes/
-            └── chat.ts          POST /api/chat — SSE stream
+        │   └── tools/
+        │       ├── codesearch.ts
+        │       ├── gitiles.ts
+        │       └── gerrit-read.ts
+        └── clients/
+            ├── codesearch.ts    Gerrit file: query
+            └── gitiles.ts       raw + log (no path)
 ```
 
 ---

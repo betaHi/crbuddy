@@ -52,3 +52,19 @@ export async function listReviewQueue(email: string, limit = 25): Promise<Gerrit
   const q = encodeURIComponent(`reviewer:${email} -owner:${email} status:open`);
   return get<GerritChange[]>(`/changes/?q=${q}&n=${limit}`);
 }
+
+export interface GerritComment {
+  author?: { name?: string; email?: string };
+  line?: number;
+  message?: string;
+  unresolved?: boolean;
+  updated?: string;
+  patch_set?: number;
+}
+
+/** All comments on a CL, grouped by file path. */
+export async function getChangeComments(
+  changeNumber: number | string,
+): Promise<Record<string, GerritComment[]>> {
+  return get<Record<string, GerritComment[]>>(`/changes/${changeNumber}/comments`);
+}

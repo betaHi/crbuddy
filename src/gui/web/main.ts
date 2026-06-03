@@ -2,7 +2,7 @@
 // Interactive behavior is a direct port of docs/prototype.html's <script>
 // section, refactored for TypeScript modularity.
 
-import { fetchHealth, fetchWork } from './backend.js';
+import { fetchComments, fetchHealth, fetchWork } from './backend.js';
 import { $, $$, escapeHtml } from './dom.js';
 import { CHECK_SEQUENCE, OAUTH_DEMO_URL } from './mock.js';
 import { shellTemplate } from './templates.js';
@@ -117,11 +117,26 @@ function renderWorkRows(rows: WorkRow[]): void {
   }
   tabs.insertAdjacentHTML('afterend', html);
 
-  // Wire row clicks → open in browser.
-  wrap.querySelectorAll<HTMLElement>('.row[data-url]').forEach(row => {
-    row.addEventListener('click', () => {
+  // Wire row interactions.
+  wrap.querySelectorAll<HTMLElement>('.row-cl').forEach(row => {
+    // The ref pill opens the CL on Gerrit.
+    const refEl = row.querySelector<HTMLElement>('.ref');
+    refEl?.addEventListener('click', (e) => {
+      e.stopPropagation();
       const url = row.dataset.url;
       if (url) window.open(url, '_blank', 'noopener');
+    });
+    // Clicking anywhere else on the row toggles inline comments
+    // (only when there are unresolved ones to show).
+    row.addEventListener('click', () => {
+      const unresolved = Number(row.dataset.unresolved ?? '0');
+      if (!unresolved) {
+        // Nothing to expand; still let users open the CL.
+        const url = row.dataset.url;
+        if (url) window.open(url, '_blank', 'noopener');
+        return;
+      }
+      void toggleComments(row);
     });
   });
 }
@@ -130,17 +145,64 @@ function workRowHtml(r: WorkRow): string {
   const statusKey = r.status ?? '';
   const statusLabel = STATUS_LABEL[statusKey] ?? statusKey.toLowerCase();
   const statusClass = statusKey === 'NEW' ? 'st-new' : statusKey === 'MERGED' ? 'st-merged' : statusKey === 'ABANDONED' ? 'st-aband' : '';
-  const clickable = r.url ? `data-url="${escapeHtml(r.url)}"` : '';
-  const cursor = r.url ? '' : ' style="cursor:default"';
   const tip = r.ageTooltip ? ` title="${escapeHtml(r.ageTooltip)}"` : '';
+  const refMatch = /cl\/(\d+)/.exec(r.ref);
+  const clNumber = refMatch ? refMatch[1] : '';
+  const unresolvedMatch = /^(\d+)\s+unresolved/i.exec(r.who);
+  const unresolved = unresolvedMatch ? Number(unresolvedMatch[1]) : 0;
+  const dataAttrs = [
+    r.url ? `data-url="${escapeHtml(r.url)}"` : '',
+    clNumber ? `data-cl="${clNumber}"` : '',
+    unresolved ? `data-unresolved="${unresolved}"` : '',
+  ].filter(Boolean).join(' ');
+  const chevron = unresolved ? '<span class="row-chevron">▸</span>' : '';
   return `
-    <div class="row row-cl" ${clickable}${cursor}>
+    <div class="row row-cl" ${dataAttrs}>
       <div class="ref">${escapeHtml(r.ref)}</div>
       <div class="cl-status ${statusClass}">${escapeHtml(statusLabel)}</div>
-      <div class="title">${escapeHtml(r.title)}</div>
+      <div class="title">${chevron}${escapeHtml(r.title)}</div>
       <div class="who">${escapeHtml(r.who)}</div>
       <div class="age"${tip}>${escapeHtml(r.age)}</div>
     </div>`;
+}
+
+/** Toggle the inline comments drawer under a CL row. */
+async function toggleComments(row: HTMLElement): Promise<void> {
+  const existing = row.nextElementSibling;
+  if (existing && existing.classList.contains('comments-drawer')) {
+    existing.remove();
+    row.classList.remove('row-open');
+    return;
+  }
+  const cl = Number(row.dataset.cl);
+  if (!cl) return;
+  row.classList.add('row-open');
+  const drawer = document.createElement('div');
+  drawer.className = 'comments-drawer';
+  drawer.innerHTML = `<div class="comment-loading">loading comments…</div>`;
+  row.after(drawer);
+  try {
+    const comments = await fetchComments(cl);
+    if (!comments.length) {
+      drawer.innerHTML = `<div class="comment-empty">No unresolved comments.</div>`;
+      return;
+    }
+    drawer.innerHTML = comments.map(c => `
+      <div class="comment">
+        <div class="comment-loc">
+          <span class="comment-file">${escapeHtml(c.file)}</span>${c.line ? `<span class="comment-line">:${c.line}</span>` : ''}
+          ${c.patchSet ? `<span class="comment-ps">PS${c.patchSet}</span>` : ''}
+        </div>
+        <div class="comment-meta">
+          <span class="comment-author">${escapeHtml(c.author)}</span>
+          ${c.updated ? `<span class="comment-when">${escapeHtml(c.updated.slice(0, 10))}</span>` : ''}
+        </div>
+        <div class="comment-msg">${escapeHtml(c.message)}</div>
+      </div>
+    `).join('');
+  } catch (err) {
+    drawer.innerHTML = `<div class="comment-error">Failed to load: ${escapeHtml(String(err))}</div>`;
+  }
 }
 
 /** unused placeholder kept for potential future date-string parsing */
