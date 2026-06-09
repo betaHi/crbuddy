@@ -11,10 +11,12 @@
 
 import type { Agent } from '@earendil-works/pi-agent-core';
 
-import { createChatAgent } from './runtime.js';
+import { createChatAgent, DEFAULT_MODEL_ID } from './runtime.js';
+import type { ChatConfig } from './runtime.js';
 
 interface Entry {
   agent: Agent;
+  config: ChatConfig; // live handle the Agent's streamFn reads
   title: string;
   createdAt: number;
   lastUsedAt: number;
@@ -39,19 +41,29 @@ function evictStale(): void {
 
 /**
  * Get the Agent for a conversation, creating it on first use.
- * `firstPrompt` is used as the session title when the conversation is new.
+ * `firstPrompt` titles a new conversation. `model`/`effort`, when given,
+ * update the live config so the next prompt uses them (memory preserved).
  */
-export function getOrCreateAgent(conversationId: string, firstPrompt?: string): Agent {
+export function getOrCreateAgent(
+  conversationId: string,
+  firstPrompt?: string,
+  model?: string,
+  effort?: string,
+): Agent {
   evictStale();
   const existing = sessions.get(conversationId);
   if (existing) {
     existing.lastUsedAt = Date.now();
     existing.turns += 1;
+    if (model) existing.config.modelId = model;
+    existing.config.effort = effort; // may clear it
     return existing.agent;
   }
-  const agent = createChatAgent();
+  const config: ChatConfig = { modelId: model || DEFAULT_MODEL_ID, effort };
+  const agent = createChatAgent({ config });
   sessions.set(conversationId, {
     agent,
+    config,
     title: titleFrom(firstPrompt),
     createdAt: Date.now(),
     lastUsedAt: Date.now(),

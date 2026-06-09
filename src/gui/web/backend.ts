@@ -100,6 +100,14 @@ export async function fetchTranscript(id: string): Promise<TranscriptMessage[]> 
   return j.messages;
 }
 
+export interface ModelInfo { id: string; label: string; efforts: string[]; }
+
+export async function fetchModels(): Promise<{ models: ModelInfo[]; default: string }> {
+  const r = await fetch('/api/models');
+  if (!r.ok) throw new Error(`/api/models ${r.status}`);
+  return (await r.json()) as { models: ModelInfo[]; default: string };
+}
+
 // ─── chat streaming ──────────────────────────────────────────────
 
 export type ChatEvent =
@@ -110,20 +118,22 @@ export type ChatEvent =
   | { kind: 'done' }
   | { kind: 'error'; message: string };
 
+export interface ChatOptions { model?: string; effort?: string; }
+
 /**
  * Send a prompt to /api/chat and yield SSE events as they arrive.
  * Pass the same conversationId across calls to keep multi-turn memory.
- * Caller should `for await` and switch on event.kind to update the UI.
  */
 export async function* streamChat(
   prompt: string,
   conversationId: string,
+  opts: ChatOptions = {},
   signal?: AbortSignal,
 ): AsyncGenerator<ChatEvent> {
   const r = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, conversationId }),
+    body: JSON.stringify({ prompt, conversationId, model: opts.model, effort: opts.effort }),
     signal,
   });
   if (!r.ok || !r.body) {

@@ -22,7 +22,92 @@ function mount(): void {
   wireNewChat();
   wireGlobalKeys();
   setIdle(true);
+  void wirePickers();
   void hydrateRealData();
+}
+
+// ─── model + effort pickers ─────────────────────────────────────
+
+interface PickerModel { id: string; label: string; efforts: string[]; }
+let _models: PickerModel[] = [];
+let _selModel = '';
+let _selEffort: string | undefined;
+
+function chatOpts(): { model?: string; effort?: string } {
+  return { model: _selModel || undefined, effort: _selEffort };
+}
+
+async function wirePickers(): Promise<void> {
+  const modelBtn = document.getElementById('modelBtn');
+  const modelMenu = document.getElementById('modelMenu');
+  const modelLabel = document.getElementById('modelLabel');
+  const effortPicker = document.getElementById('effortPicker');
+  const effortBtn = document.getElementById('effortBtn');
+  const effortMenu = document.getElementById('effortMenu');
+  const effortLabel = document.getElementById('effortLabel');
+  if (!modelBtn || !modelMenu || !modelLabel || !effortPicker || !effortBtn || !effortMenu || !effortLabel) return;
+
+  // Close menus on outside click.
+  document.addEventListener('click', (e) => {
+    if (!(e.target as HTMLElement).closest('#modelPicker')) modelMenu.hidden = true;
+    if (!(e.target as HTMLElement).closest('#effortPicker')) effortMenu.hidden = true;
+  });
+  modelBtn.addEventListener('click', (e) => { e.stopPropagation(); modelMenu.hidden = !modelMenu.hidden; effortMenu.hidden = true; });
+  effortBtn.addEventListener('click', (e) => { e.stopPropagation(); effortMenu.hidden = !effortMenu.hidden; modelMenu.hidden = true; });
+
+  try {
+    const { fetchModels } = await import('./backend.js');
+    const data = await fetchModels();
+    _models = data.models;
+    if (!_models.length) { document.getElementById('modelPicker')!.style.display = 'none'; return; }
+    _selModel = localStorage.getItem('crbuddy.model') || data.default || _models[0].id;
+    if (!_models.some(m => m.id === _selModel)) _selModel = _models[0].id;
+
+    modelMenu.innerHTML = _models.map(m =>
+      `<div class="picker-item" data-id="${escapeHtml(m.id)}">${escapeHtml(m.label)}</div>`).join('');
+    modelMenu.querySelectorAll<HTMLElement>('.picker-item').forEach(it => {
+      it.addEventListener('click', () => { selectModel(it.dataset.id!); modelMenu.hidden = true; });
+    });
+
+    selectModel(_selModel);
+  } catch {
+    document.getElementById('modelPicker')!.style.display = 'none';
+  }
+
+  function selectModel(id: string): void {
+    _selModel = id;
+    localStorage.setItem('crbuddy.model', id);
+    const m = _models.find(x => x.id === id);
+    modelLabel!.textContent = m?.label ?? id;
+    modelMenu!.querySelectorAll<HTMLElement>('.picker-item').forEach(it =>
+      it.classList.toggle('sel', it.dataset.id === id));
+    // Effort options follow the model.
+    const efforts = m?.efforts ?? [];
+    if (efforts.length === 0) {
+      effortPicker!.hidden = true;
+      _selEffort = undefined;
+    } else {
+      effortPicker!.hidden = false;
+      // keep saved effort if valid, else pick a sensible middle default
+      const saved = localStorage.getItem('crbuddy.effort') || '';
+      _selEffort = efforts.includes(saved) ? saved
+        : (efforts.includes('medium') ? 'medium' : efforts[Math.floor(efforts.length / 2)]);
+      effortMenu!.innerHTML = efforts.map(e =>
+        `<div class="picker-item" data-eff="${escapeHtml(e)}">${escapeHtml(e)}</div>`).join('');
+      effortMenu!.querySelectorAll<HTMLElement>('.picker-item').forEach(it => {
+        it.addEventListener('click', () => { selectEffort(it.dataset.eff!); effortMenu!.hidden = true; });
+      });
+      selectEffort(_selEffort!);
+    }
+  }
+
+  function selectEffort(e: string): void {
+    _selEffort = e;
+    localStorage.setItem('crbuddy.effort', e);
+    effortLabel!.textContent = e;
+    effortMenu!.querySelectorAll<HTMLElement>('.picker-item').forEach(it =>
+      it.classList.toggle('sel', it.dataset.eff === e));
+  }
 }
 
 function wireNewChat(): void {
@@ -575,7 +660,7 @@ async function sendPrompt(text: string): Promise<void> {
     // pi's message_end re-emits the user's own prompt as the first delta;
     // skip exactly one delta if it matches what we just sent.
     let pendingEcho = text.trim();
-    for await (const ev of streamChat(text, conversationId())) {
+    for await (const ev of streamChat(text, conversationId(), chatOpts())) {
       switch (ev.kind) {
         case 'agent':
           break;

@@ -13,7 +13,7 @@ import {
 import type { GerritChange } from './clients/gerrit.js';
 import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
 import { agentEventToFrame, collectMessageText } from './chat/events.js';
-import { chatRuntimeInfo } from './chat/runtime.js';
+import { chatRuntimeInfo, listModels } from './chat/runtime.js';
 import { getOrCreateAgent, getTranscript, listSessions, resetConversation, sessionStats } from './chat/session.js';
 
 const app = express();
@@ -47,6 +47,8 @@ app.get('/api/health', (_req, res) => {
 app.post('/api/chat', async (req, res) => {
   const prompt = String((req.body && req.body.prompt) ?? '').trim();
   const conversationId = String((req.body && req.body.conversationId) ?? '') || `anon-${Date.now()}`;
+  const model = req.body?.model ? String(req.body.model) : undefined;
+  const effort = req.body?.effort ? String(req.body.effort) : undefined;
   if (!prompt) {
     res.status(400).json({ error: 'missing prompt' });
     return;
@@ -68,7 +70,7 @@ app.post('/api/chat', async (req, res) => {
   res.on('close', () => { if (!finished) { try { unsubscribe?.(); } catch {} } });
 
   try {
-    const agent = getOrCreateAgent(conversationId, prompt);
+    const agent = getOrCreateAgent(conversationId, prompt, model, effort);
     send({ kind: 'agent', name: 'crbuddy' });
 
     let sawDelta = false;
@@ -108,6 +110,17 @@ app.post('/api/chat/reset', (req, res) => {
 /** GET /api/sessions — live chat conversations (in-memory; lost on restart). */
 app.get('/api/sessions', (_req, res) => {
   res.json({ sessions: listSessions() });
+});
+
+/** GET /api/models — model list from the bridge, normalized for the picker. */
+app.get('/api/models', async (_req, res) => {
+  try {
+    const models = await listModels();
+    res.json({ models, default: chatRuntimeInfo().defaultModel });
+  } catch (err) {
+    // Bridge unreachable / real Anthropic (no /v1/models): degrade gracefully.
+    res.json({ models: [], default: chatRuntimeInfo().defaultModel, error: String(err) });
+  }
 });
 
 /** GET /api/sessions/:id/messages — replay a conversation's transcript. */

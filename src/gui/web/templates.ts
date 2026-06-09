@@ -87,6 +87,16 @@ const homeViewTemplate = (): string => `
               </svg>
             </button>
           </div>
+          <div class="composer-tools">
+            <div class="picker" id="modelPicker">
+              <button class="picker-btn" id="modelBtn" type="button"><span id="modelLabel">model</span> <span class="picker-caret">▾</span></button>
+              <div class="picker-menu" id="modelMenu" hidden></div>
+            </div>
+            <div class="picker" id="effortPicker" hidden>
+              <button class="picker-btn" id="effortBtn" type="button"><span id="effortLabel">effort</span> <span class="picker-caret">▾</span></button>
+              <div class="picker-menu" id="effortMenu" hidden></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
