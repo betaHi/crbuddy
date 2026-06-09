@@ -396,6 +396,13 @@ body {
   overflow: hidden;
 }
 .chat-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 32px 0 24px; }
+/* subtle, unobtrusive scrollbars throughout */
+.chat-scroll::-webkit-scrollbar, .chip-menu::-webkit-scrollbar { width: 8px; }
+.chat-scroll::-webkit-scrollbar-thumb, .chip-menu::-webkit-scrollbar-thumb {
+  background: rgba(120,130,145,.28); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box;
+}
+.chat-scroll::-webkit-scrollbar-thumb:hover, .chip-menu::-webkit-scrollbar-thumb:hover { background: rgba(120,130,145,.45); background-clip: padding-box; }
+.chat-scroll, .chip-menu { scrollbar-width: thin; scrollbar-color: rgba(120,130,145,.28) transparent; }
 
 /* idle = first load, no messages yet: center the welcome + composer together,
    nudged well above dead-center for a more comfortable resting point */
@@ -574,7 +581,9 @@ body {
   line-height: 1.55;
   min-height: 24px;
   padding: 2px 0;
+  scrollbar-width: none;          /* Firefox: no scrollbar */
 }
+.composer textarea::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .composer textarea::placeholder { color: var(--text-mute); }
 
 /* control bar under the textarea */

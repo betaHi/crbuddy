@@ -33,6 +33,21 @@ let _models: PickerModel[] = [];
 let _selModel = '';
 let _selEffort: string | undefined;
 
+const MODEL_CACHE_KEY = 'crbuddy.models.v1';
+
+function readModelCache(): { models: PickerModel[]; default: string } | null {
+  try {
+    const raw = localStorage.getItem(MODEL_CACHE_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    return Array.isArray(v?.models) ? v : null;
+  } catch { return null; }
+}
+
+function writeModelCache(data: { models: PickerModel[]; default: string }): void {
+  try { localStorage.setItem(MODEL_CACHE_KEY, JSON.stringify(data)); } catch { /* quota */ }
+}
+
 function chatOpts(): { model?: string; effort?: string } {
   return { model: _selModel || undefined, effort: _selEffort };
 }
@@ -61,18 +76,37 @@ async function wirePickers(): Promise<void> {
     if (menu.hidden) { renderMenu(); menu.hidden = false; } else { menu.hidden = true; }
   });
 
-  try {
-    const { fetchModels } = await import('./backend.js');
-    const data = await fetchModels();
-    _models = data.models;
-    if (!_models.length) { chip.style.display = 'none'; return; }
-    _selModel = localStorage.getItem('crbuddy.model') || data.default || _models[0].id;
+  // Hydrate instantly from the cached model list (if any), then refresh in
+  // the background so the chip is interactive immediately — no waiting on
+  // /api/models / the bridge on every page load.
+  const cached = readModelCache();
+  if (cached && cached.models.length) {
+    _models = cached.models;
+    _selModel = localStorage.getItem('crbuddy.model') || cached.default || _models[0].id;
     if (!_models.some(m => m.id === _selModel)) _selModel = _models[0].id;
     applyModel(_selModel, /*persist*/ false);
-  } catch {
-    chip.style.display = 'none';
-    return;
   }
+
+  void (async () => {
+    try {
+      const { fetchModels } = await import('./backend.js');
+      const data = await fetchModels();
+      if (!data.models.length) {
+        if (!_models.length) chip.style.display = 'none';
+        return;
+      }
+      writeModelCache(data);
+      const changed = JSON.stringify(data.models) !== JSON.stringify(_models);
+      _models = data.models;
+      // Keep the user's pick if still valid; else fall back to default.
+      const want = localStorage.getItem('crbuddy.model') || data.default || _models[0].id;
+      _selModel = _models.some(m => m.id === want) ? want : _models[0].id;
+      applyModel(_selModel, /*persist*/ false);
+      if (changed && !menu.hidden) renderMenu();
+    } catch {
+      if (!_models.length) chip.style.display = 'none';
+    }
+  })();
 
   function applyModel(id: string, persist = true): void {
     _selModel = id;
@@ -788,7 +822,10 @@ function wireSuggestionsAndComposer(): void {
   _sendBtn    = $<HTMLButtonElement>('#sendBtn');
 
   _composer.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // While an IME is composing (e.g. typing pinyin / selecting a candidate),
+    // Enter confirms the candidate — it must NOT send. isComposing covers
+    // modern browsers; keyCode 229 is the legacy signal for the same state.
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (e as any).keyCode !== 229) {
       e.preventDefault();
       submitComposer();
     }
