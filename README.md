@@ -1,83 +1,115 @@
 # crbuddy
 
-> **A virtual Chromium team in your terminal.**
+> **Your personal AI workspace — chat first, with your dev world wired in.**
 
-`crbuddy` is your AI teammate for Chromium development — not a single bot, but a small **virtual team** that lives in your terminal and works alongside you 24/7.
+`crbuddy` is a local, single-user workspace that runs in your browser. At its
+heart is a fast, general-purpose chat assistant with real multi-turn memory.
+Around it, your developer world is plugged in — today that's your Chromium
+CLs, bugs, and review comments; the workspace is built to grow into custom
+agents and skills you define yourself.
 
-You stop being "one person hacking on Chromium" and start being a **tech lead** with a crew that never sleeps.
-
----
-
-## The Team
-
-| Role | Name | What they do |
-|------|------|--------------|
-| 👶 Junior Dev | **小 J** | Handles the grind — flake triage, mechanical refactors, doc fixes, feature-flag cleanups, simple null checks. Drafts CLs end-to-end. |
-| 🧐 Senior Reviewer | **老 S** | First eyes on every CL. Style, lifetimes, threading, security, Mojo, OWNERS/DEPS/BUILD.gn. Predicts what human reviewers will ask. |
-| 📚 Codebase Expert | **教授** | A living map of Chromium. Answers any code question, traces call chains, digs up history and design docs, does impact analysis. |
-| 🚨 Oncall | **守夜人** | Watches your CLs, your bugs, your components 24/7. Sends a morning briefing. Pings you when something actually matters. |
-
-They share tools, share memory, and collaborate — 守夜人 finds a flake, hands it to 小 J, who asks 教授 about the code, then has 老 S review the patch before it ever reaches Gerrit.
+It runs entirely on your machine. No SaaS, no account, your data stays local.
 
 ---
 
-## Install
+## What it does today
 
-Cross-platform (macOS / Linux / Windows). No global install needed:
+- **Chat** — a general assistant (weather, code, brainstorming, anything),
+  streaming, with memory across turns. Built on
+  [`pi-agent-core`](https://github.com/earendil-works/pi).
+- **My work** — your Chromium CLs from Gerrit, grouped by status, with inline
+  unresolved review comments. No auth needed for public data.
+- **Bugs** — issues referenced by your CLs, enriched from the Issue Tracker
+  using your already-signed-in browser session.
+- **Sessions** — every conversation, resumable.
 
-```bash
-npx crbuddy@latest init
-```
+## Where it's going
 
-Or install globally:
+A workspace you shape: **add your own agents, add skills**, wire in whatever
+tools your work needs. The four Chromium roles below are the first built-in
+agents; the architecture treats them as the first of many.
 
-```bash
-npm install -g crbuddy
-crbuddy init
-```
+| Agent | Role |
+|-------|------|
+| Watcher | Watches your CLs, bugs, components; surfaces what matters. |
+| Explorer | Knows the codebase. Answers questions with sources. |
+| Reviewer | Reviews a CL before humans do. |
+| Fixer | Drafts CLs for mechanical, low-risk fixes. |
+
+---
+
+## Run it
 
 Requirements:
 - Node.js ≥ 18
-- A local Chromium checkout (for 教授 / 老 S / 小 J)
-- `depot_tools` on `PATH` (for 小 J's CL workflow)
-- An Anthropic API key (`ANTHROPIC_API_KEY`)
+- An Anthropic-compatible endpoint (real `api.anthropic.com`, or a local
+  bridge) via env vars — see below.
+
+```bash
+git clone https://github.com/betaHi/crbuddy.git
+cd crbuddy
+npm install
+
+# point chat at a model
+export ANTHROPIC_BASE_URL=...      # optional: a local proxy/bridge
+export ANTHROPIC_AUTH_TOKEN=...    # or ANTHROPIC_API_KEY for real Anthropic
+export ANTHROPIC_MODEL=claude-opus-4-7
+
+# (optional) your Chromium identity, to load My work / Bugs
+export CRBUDDY_EMAIL=you@example.org
+
+npm run dev          # opens http://localhost:5173
+```
+
+`npm run dev` starts the GUI (Vite, :5173) and the API (Express, :5174)
+together; `/api/*` is proxied to the API.
 
 ---
 
-## Quick start
+## How it's built
 
-```bash
-# One-time setup: point crbuddy at your checkout and creds
-crbuddy init
-
-# Ask 教授 anything
-crbuddy ask "trace the call chain from NavigationRequest::OnResponseStarted"
-
-# Have 老 S review your local diff before you upload
-crbuddy review
-
-# Triage a bug
-crbuddy triage crbug.com/123456
-
-# Morning briefing from 守夜人
-crbuddy brief
-
-# Start the background oncall watcher
-crbuddy watch
 ```
+Browser (chat + workspace UI)         src/gui/web
+        │  /api/* (SSE for chat)
+Express API                           src/server
+        │
+chat/ (pi-agent-core)  ·  clients/ (Gerrit, Issue Tracker)
+        │
+Anthropic-compatible model            via ANTHROPIC_BASE_URL
+```
+
+- Chat runs on pi's true core layer — a clean general agent with memory, no
+  coding/CLI baggage. See **[docs/chat-architecture.md](./docs/chat-architecture.md)**
+  (and the diagram `docs/chat-architecture.html`).
+- Public Chromium data (Gerrit CLs, comments) needs no auth. The Issue
+  Tracker reuses your local browser cookies — no OAuth, no API key.
+
+---
+
+## Privacy
+
+Local-first. Credentials and identity live only in env vars / your machine —
+never in source. Browser cookies, when used, never leave your computer.
+
+---
+
+## Project docs
+
+| File | Purpose |
+|------|---------|
+| [CONTEXT.md](./CONTEXT.md) | 30-second handoff — what this is, where to look |
+| [STATE.md](./STATE.md) | Live status — done / in progress / next |
+| [docs/chat-architecture.md](./docs/chat-architecture.md) | Chat design on pi-agent-core |
+| [docs/architecture.md](./docs/architecture.md) | Full system architecture |
+| [ROADMAP.md](./ROADMAP.md) · [CHARTER.md](./CHARTER.md) | Plan + agent rules of engagement |
 
 ---
 
 ## Status
 
-🚧 Early development — building the MVP in 2 weeks. See [ROADMAP.md](./ROADMAP.md).
-
-**Resuming work?** Start at [CONTEXT.md](./CONTEXT.md) (30-second handoff)
-then [STATE.md](./STATE.md) (what's done, what's next).
-
-For the team's rules of engagement (autonomy levels, when each role acts, notification policy), see [CHARTER.md](./CHARTER.md).
-
----
+🚧 Early development. Working today: general chat with memory, My work,
+Bugs, Sessions. Next: custom agents/skills, session persistence, giving the
+chat optional Chromium tools.
 
 ## License
 

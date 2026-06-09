@@ -25,7 +25,20 @@ export const shellTemplate = (): string => `
 const sidebarTemplate = (): string => `
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-dot"></div>
+      <div class="brand-mark">
+        <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <defs>
+            <linearGradient id="cg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#6d8bff"/>
+              <stop offset="0.5" stop-color="#7b6cf0"/>
+              <stop offset="1" stop-color="#4fbf8b"/>
+            </linearGradient>
+          </defs>
+          <path d="M24.5 9.2 A 10 10 0 1 0 24.5 22.8"
+                fill="none" stroke="url(#cg)" stroke-width="5"
+                stroke-linecap="round"/>
+        </svg>
+      </div>
       <div>
         <div class="brand-name">crbuddy</div>
       </div>

@@ -47,12 +47,16 @@ body {
   position: sticky; top: 0; height: 100vh;
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
-.brand-dot {
-  width: 22px; height: 22px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, #5b75d6 0%, #4f8a5e 100%);
-  box-shadow: 0 0 0 1px rgba(0,0,0,.04), 0 4px 10px rgba(91,117,214,.20);
+.brand-mark {
+  width: 30px; height: 30px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 9px;
+  background: var(--panel-2);
+  box-shadow: 0 0 0 1px var(--border) inset;
+  transition: transform .25s cubic-bezier(.2,.7,.3,1);
 }
+.brand-mark svg { display: block; transform: rotate(-8deg); }
+.brand:hover .brand-mark { transform: rotate(8deg) scale(1.06); }
 .brand-name { font-weight: 600; letter-spacing: -0.01em; font-size: 15px; }
 .brand-tag { font-size: 11px; color: var(--text-mute); margin-top: 1px; }
 
