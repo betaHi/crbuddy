@@ -26,7 +26,7 @@ function mount(): void {
   void hydrateRealData();
 }
 
-// ─── model + effort pickers ─────────────────────────────────────
+// ─── model + effort picker (combined chip) ─────────────────────
 
 interface PickerModel { id: string; label: string; efforts: string[]; }
 let _models: PickerModel[] = [];
@@ -37,76 +37,145 @@ function chatOpts(): { model?: string; effort?: string } {
   return { model: _selModel || undefined, effort: _selEffort };
 }
 
-async function wirePickers(): Promise<void> {
-  const modelBtn = document.getElementById('modelBtn');
-  const modelMenu = document.getElementById('modelMenu');
-  const modelLabel = document.getElementById('modelLabel');
-  const effortPicker = document.getElementById('effortPicker');
-  const effortBtn = document.getElementById('effortBtn');
-  const effortMenu = document.getElementById('effortMenu');
-  const effortLabel = document.getElementById('effortLabel');
-  if (!modelBtn || !modelMenu || !modelLabel || !effortPicker || !effortBtn || !effortMenu || !effortLabel) return;
+/** Short label for the chip: drop the "Claude " vendor prefix, keep it tidy. */
+function shortModelLabel(label: string): string {
+  return label.replace(/^Claude\s+/i, '').replace(/\s*\(.*$/, '').trim();
+}
 
-  // Close menus on outside click.
+const EFFORT_LABEL: Record<string, string> = {
+  minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
+};
+
+async function wirePickers(): Promise<void> {
+  const chip = document.getElementById('modelChip');
+  const btn = document.getElementById('modelBtn');
+  const menu = document.getElementById('modelMenu');
+  const label = document.getElementById('chipLabel');
+  if (!chip || !btn || !menu || !label) return;
+
   document.addEventListener('click', (e) => {
-    if (!(e.target as HTMLElement).closest('#modelPicker')) modelMenu.hidden = true;
-    if (!(e.target as HTMLElement).closest('#effortPicker')) effortMenu.hidden = true;
+    if (!(e.target as HTMLElement).closest('#modelChip')) menu.hidden = true;
   });
-  modelBtn.addEventListener('click', (e) => { e.stopPropagation(); modelMenu.hidden = !modelMenu.hidden; effortMenu.hidden = true; });
-  effortBtn.addEventListener('click', (e) => { e.stopPropagation(); effortMenu.hidden = !effortMenu.hidden; modelMenu.hidden = true; });
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (menu.hidden) { renderMenu(); menu.hidden = false; } else { menu.hidden = true; }
+  });
 
   try {
     const { fetchModels } = await import('./backend.js');
     const data = await fetchModels();
     _models = data.models;
-    if (!_models.length) { document.getElementById('modelPicker')!.style.display = 'none'; return; }
+    if (!_models.length) { chip.style.display = 'none'; return; }
     _selModel = localStorage.getItem('crbuddy.model') || data.default || _models[0].id;
     if (!_models.some(m => m.id === _selModel)) _selModel = _models[0].id;
-
-    modelMenu.innerHTML = _models.map(m =>
-      `<div class="picker-item" data-id="${escapeHtml(m.id)}">${escapeHtml(m.label)}</div>`).join('');
-    modelMenu.querySelectorAll<HTMLElement>('.picker-item').forEach(it => {
-      it.addEventListener('click', () => { selectModel(it.dataset.id!); modelMenu.hidden = true; });
-    });
-
-    selectModel(_selModel);
+    applyModel(_selModel, /*persist*/ false);
   } catch {
-    document.getElementById('modelPicker')!.style.display = 'none';
+    chip.style.display = 'none';
+    return;
   }
 
-  function selectModel(id: string): void {
+  function applyModel(id: string, persist = true): void {
     _selModel = id;
-    localStorage.setItem('crbuddy.model', id);
+    if (persist) localStorage.setItem('crbuddy.model', id);
     const m = _models.find(x => x.id === id);
-    modelLabel!.textContent = m?.label ?? id;
-    modelMenu!.querySelectorAll<HTMLElement>('.picker-item').forEach(it =>
-      it.classList.toggle('sel', it.dataset.id === id));
-    // Effort options follow the model.
     const efforts = m?.efforts ?? [];
     if (efforts.length === 0) {
-      effortPicker!.hidden = true;
       _selEffort = undefined;
     } else {
-      effortPicker!.hidden = false;
-      // keep saved effort if valid, else pick a sensible middle default
       const saved = localStorage.getItem('crbuddy.effort') || '';
       _selEffort = efforts.includes(saved) ? saved
         : (efforts.includes('medium') ? 'medium' : efforts[Math.floor(efforts.length / 2)]);
-      effortMenu!.innerHTML = efforts.map(e =>
-        `<div class="picker-item" data-eff="${escapeHtml(e)}">${escapeHtml(e)}</div>`).join('');
-      effortMenu!.querySelectorAll<HTMLElement>('.picker-item').forEach(it => {
-        it.addEventListener('click', () => { selectEffort(it.dataset.eff!); effortMenu!.hidden = true; });
-      });
-      selectEffort(_selEffort!);
     }
+    syncChipLabel();
   }
 
-  function selectEffort(e: string): void {
+  function applyEffort(e: string): void {
     _selEffort = e;
     localStorage.setItem('crbuddy.effort', e);
-    effortLabel!.textContent = e;
-    effortMenu!.querySelectorAll<HTMLElement>('.picker-item').forEach(it =>
-      it.classList.toggle('sel', it.dataset.eff === e));
+    syncChipLabel();
+  }
+
+  function syncChipLabel(): void {
+    const m = _models.find(x => x.id === _selModel);
+    const name = shortModelLabel(m?.label ?? _selModel);
+    label!.textContent = _selEffort ? `${name} · ${EFFORT_LABEL[_selEffort] ?? _selEffort}` : name;
+  }
+
+  function renderMenu(): void {
+    // Flat model list. Models that accept reasoning show a ›  and reveal an
+    // effort flyout on hover; clicking the model name selects it directly.
+    let html = '';
+    for (const x of _models) {
+      const isSel = x.id === _selModel;
+      const hasEff = x.efforts.length > 0;
+      const effFlyout = hasEff
+        ? `<div class="submenu">
+             <div class="menu-label">reasoning</div>
+             ${x.efforts.map(e => `
+               <div class="menu-item sub-item" data-id="${escapeHtml(x.id)}" data-eff="${escapeHtml(e)}">
+                 <span>${escapeHtml(EFFORT_LABEL[e] ?? e)}</span>
+                 ${isSel && e === _selEffort ? '<span class="chk">✓</span>' : ''}
+               </div>`).join('')}
+           </div>`
+        : '';
+      html += `
+        <div class="menu-item model-row${hasEff ? ' has-sub' : ''}${isSel ? ' sel' : ''}" data-id="${escapeHtml(x.id)}">
+          <span class="model-row-name">${escapeHtml(shortModelLabel(x.label))}</span>
+          ${isSel ? '<span class="chk">✓</span>' : ''}
+          ${hasEff ? '<span class="sub-caret">›</span>' : ''}
+          ${effFlyout}
+        </div>`;
+    }
+    menu!.innerHTML = html;
+
+    // Click a model name → select that model, keep its default/last effort, close.
+    menu!.querySelectorAll<HTMLElement>('.model-row').forEach(row => {
+      row.querySelector<HTMLElement>('.model-row-name')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        applyModel(row.dataset.id!);
+        menu!.hidden = true;
+      });
+    });
+    // Click an effort in a flyout → select that model + effort, close.
+    menu!.querySelectorAll<HTMLElement>('.sub-item').forEach(it => {
+      it.addEventListener('click', (e) => {
+        e.stopPropagation();
+        applyModel(it.dataset.id!);
+        applyEffort(it.dataset.eff!);
+        menu!.hidden = true;
+      });
+    });
+
+    // Hover a model row → position its flyout (fixed) so it escapes the
+    // scrollable menu and never gets clipped. A short close delay bridges the
+    // gap between the row and the flyout so the cursor can travel across it.
+    let openSub: HTMLElement | null = null;
+    let closeTimer: number | undefined;
+    const closeNow = () => { if (openSub) { openSub.classList.remove('open'); openSub = null; } };
+    const scheduleClose = () => { window.clearTimeout(closeTimer); closeTimer = window.setTimeout(closeNow, 160); };
+    const cancelClose = () => window.clearTimeout(closeTimer);
+
+    menu!.querySelectorAll<HTMLElement>('.model-row.has-sub').forEach(row => {
+      const sub = row.querySelector<HTMLElement>('.submenu');
+      if (!sub) return;
+      const open = () => {
+        cancelClose();
+        if (openSub && openSub !== sub) openSub.classList.remove('open');
+        const r = row.getBoundingClientRect();
+        sub.style.left = `${r.right + 4}px`;
+        sub.style.top = `${r.top - 6}px`;
+        sub.classList.add('open');
+        const h = sub.offsetHeight || 180;
+        if (r.top - 6 + h > window.innerHeight - 8) {
+          sub.style.top = `${Math.max(8, window.innerHeight - 8 - h)}px`;
+        }
+        openSub = sub;
+      };
+      row.addEventListener('mouseenter', open);
+      row.addEventListener('mouseleave', scheduleClose);
+      sub.addEventListener('mouseenter', cancelClose);
+      sub.addEventListener('mouseleave', scheduleClose);
+    });
   }
 }
 

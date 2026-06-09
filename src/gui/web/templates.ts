@@ -79,22 +79,22 @@ const homeViewTemplate = (): string => `
 
       <div class="composer-wrap">
         <div class="composer">
-          <div class="composer-row">
-            <textarea id="composerInput" rows="1" placeholder="Message crbuddy…"></textarea>
-            <button id="sendBtn" class="send-btn" disabled aria-label="Send">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path d="M4 12 L20 4 L13 20 L11 13 Z" fill="currentColor"/>
-              </svg>
-            </button>
-          </div>
-          <div class="composer-tools">
-            <div class="picker" id="modelPicker">
-              <button class="picker-btn" id="modelBtn" type="button"><span id="modelLabel">model</span> <span class="picker-caret">▾</span></button>
-              <div class="picker-menu" id="modelMenu" hidden></div>
-            </div>
-            <div class="picker" id="effortPicker" hidden>
-              <button class="picker-btn" id="effortBtn" type="button"><span id="effortLabel">effort</span> <span class="picker-caret">▾</span></button>
-              <div class="picker-menu" id="effortMenu" hidden></div>
+          <textarea id="composerInput" rows="1" placeholder="Message crbuddy…"></textarea>
+          <div class="composer-bar">
+            <div class="composer-bar-left"></div>
+            <div class="composer-bar-right">
+              <div class="model-chip" id="modelChip">
+                <button class="chip-btn" id="modelBtn" type="button">
+                  <span id="chipLabel">model</span>
+                  <span class="picker-caret">▾</span>
+                </button>
+                <div class="chip-menu" id="modelMenu" hidden></div>
+              </div>
+              <button id="sendBtn" class="send-btn" disabled aria-label="Send">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M12 20 L12 5 M6 11 L12 5 L18 11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
             </div>
           </div>
         </div>
