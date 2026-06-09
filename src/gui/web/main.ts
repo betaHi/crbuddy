@@ -240,6 +240,12 @@ async function refreshSessionsView(): Promise<void> {
         <div class="age">${escapeHtml(relativeTime(s.lastUsedAt))}</div>
         <div class="age">→</div>
       </div>`).join('');
+    list.querySelectorAll<HTMLElement>('.session-row').forEach(row => {
+      row.addEventListener('click', () => {
+        const cid = row.dataset.cid;
+        if (cid) resumeSession(cid);
+      });
+    });
   } catch (err) {
     if (meta) meta.textContent = `failed to load: ${String(err)}`;
   }
@@ -328,6 +334,8 @@ function renderBugRows(pane: HTMLElement, data: { rows: any[]; authMode: string;
 
 // ─── tab navigation ─────────────────────────────────────────────
 
+let _activate: (v: ViewKey) => void = () => {};
+
 function wireNav(): void {
   const items = $$('.nav-item[data-view]');
   const views = $$<HTMLElement>('.view[data-view]');
@@ -342,6 +350,7 @@ function wireNav(): void {
     if (v === 'work') void refreshWorkView();
     if (v === 'sessions') void refreshSessionsView();
   };
+  _activate = activate;
 
   items.forEach((it) => {
     it.addEventListener('click', () => {
@@ -350,13 +359,15 @@ function wireNav(): void {
     });
   });
 
-  const fromHash = (): ViewKey => {
+  // Always open on Home; don't restore a stale hash from a previous visit.
+  activate('home');
+  window.addEventListener('hashchange', () => {
     const h = location.hash.replace('#', '') as ViewKey;
-    return (['home', 'work', 'inbox', 'sessions'] as ViewKey[]).includes(h) ? h : 'home';
-  };
-  activate(fromHash());
-  window.addEventListener('hashchange', () => activate(fromHash()));
+    if ((['home', 'work', 'inbox', 'sessions'] as ViewKey[]).includes(h)) activate(h);
+  });
 }
+
+function goToView(v: ViewKey): void { _activate(v); }
 
 // ─── suggestions + composer ─────────────────────────────────────
 
@@ -368,7 +379,6 @@ let _streaming = false;
 /**
  * One stable conversation id per browser-tab session, so multi-turn memory
  * survives navigation between views (and page reloads within the tab).
- * "New chat" can clear it later to start fresh.
  */
 function conversationId(): string {
   let id = sessionStorage.getItem('crbuddy.conversationId');
@@ -377,6 +387,26 @@ function conversationId(): string {
     sessionStorage.setItem('crbuddy.conversationId', id);
   }
   return id;
+}
+
+function setConversationId(id: string): void {
+  sessionStorage.setItem('crbuddy.conversationId', id);
+}
+
+/**
+ * Resume a past conversation: switch the active id and jump to Home.
+ * The server still holds that Agent's transcript, so the next message
+ * continues with full memory. (Past turns aren't re-rendered yet — that
+ * needs a transcript endpoint; for now the thread starts visually fresh
+ * but the model remembers.)
+ */
+function resumeSession(id: string): void {
+  setConversationId(id);
+  // Clear the visible thread so the new conversation starts clean on screen.
+  if (_msgList) { _msgList.innerHTML = ''; delete _msgList.dataset.cleared; _msgList.style.display = 'none'; }
+  if (_emptyState) _emptyState.style.display = '';
+  goToView('home');
+  _composer?.focus();
 }
 
 function ensureChatVisible(): void {
@@ -455,6 +485,7 @@ async function sendPrompt(text: string): Promise<void> {
   if (_streaming) return;
   _streaming = true;
   _composer.disabled = true;
+  syncSendBtn();
   ensureChatVisible();
   appendUserMessage(text);
   const agent = appendAgentMessage();
@@ -511,31 +542,49 @@ async function sendPrompt(text: string): Promise<void> {
   } finally {
     _streaming = false;
     _composer.disabled = false;
+    syncSendBtn();
     _composer.focus();
   }
+}
+
+let _sendBtn!: HTMLButtonElement;
+
+function syncSendBtn(): void {
+  if (!_sendBtn) return;
+  _sendBtn.disabled = _streaming || _composer.value.trim().length === 0;
+}
+
+function submitComposer(): void {
+  const text = _composer.value.trim();
+  if (!text || _streaming) return;
+  _composer.value = '';
+  _composer.style.height = 'auto';
+  syncSendBtn();
+  void sendPrompt(text);
 }
 
 function wireSuggestionsAndComposer(): void {
   _emptyState = $('#emptyState');
   _msgList    = $('#msgList');
   _composer   = $<HTMLTextAreaElement>('#composerInput');
+  _sendBtn    = $<HTMLButtonElement>('#sendBtn');
 
   _composer.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      const text = _composer.value.trim();
-      if (!text) return;
-      _composer.value = '';
-      _composer.style.height = 'auto';
-      void sendPrompt(text);
+      submitComposer();
     }
   });
 
   _composer.addEventListener('input', () => {
     _composer.style.height = 'auto';
     _composer.style.height = Math.min(_composer.scrollHeight, 160) + 'px';
+    syncSendBtn();
   });
 
+  _sendBtn.addEventListener('click', submitComposer);
+
+  syncSendBtn();
   _composer.focus();
 }
 

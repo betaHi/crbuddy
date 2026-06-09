@@ -88,7 +88,14 @@ const homeViewTemplate = (): string => `
 
       <div class="composer-wrap">
         <div class="composer">
-          <textarea id="composerInput" rows="1" placeholder="Message crbuddy…"></textarea>
+          <div class="composer-row">
+            <textarea id="composerInput" rows="1" placeholder="Message crbuddy…"></textarea>
+            <button id="sendBtn" class="send-btn" disabled aria-label="Send">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path d="M4 12 L20 4 L13 20 L11 13 Z" fill="currentColor"/>
+              </svg>
+            </button>
+          </div>
           <div class="composer-foot">
             <span class="spacer"></span>
             <span><span class="kbd">↵</span> send</span>
