@@ -771,15 +771,6 @@ body {
   transform: translateY(-2px);
   box-shadow: 0 6px 18px rgba(64,71,80,.07);
 }
-.agent-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.agent-card-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
-.agent-card-dot.watcher  { background: var(--yellow); }
-.agent-card-dot.explorer { background: var(--cyan); }
-.agent-card-dot.reviewer { background: var(--accent); }
-.agent-card-dot.fixer    { background: var(--green); }
-.agent-card-name { font-weight: 600; font-size: 14px; color: var(--text); }
-.agent-card-role { margin-left: auto; font-size: 11px; color: var(--text-mute);
-  background: var(--panel-2); padding: 2px 8px; border-radius: 999px; }
 .agent-card-blurb { font-size: 12.5px; color: var(--text-dim); line-height: 1.5; }
 .agent-card-new {
   display: flex; flex-direction: column; align-items: center; justify-content: center;

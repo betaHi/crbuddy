@@ -69,7 +69,6 @@ cookie，不走 OAuth。
 | [CONTEXT.md](./CONTEXT.md) | 30 秒上手 |
 | [STATE.md](./STATE.md) | 当前进度 / 下一步 |
 | [docs/chat-architecture.md](./docs/chat-architecture.md) | 聊天架构（pi-agent-core） |
-| [docs/architecture.md](./docs/architecture.md) | 完整系统架构 |
 
 ## 隐私
 

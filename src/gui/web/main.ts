@@ -1,11 +1,9 @@
-// Entry point: mounts the shell, wires interactivity.
-// Interactive behavior is a direct port of docs/prototype.html's <script>
-// section, refactored for TypeScript modularity.
+// Entry point: mounts the shell and wires all interactivity.
 
 import { fetchBugs, fetchComments, fetchHealth, fetchSessions, fetchWork } from './backend.js';
 import { $, $$, escapeHtml } from './dom.js';
 import { shellTemplate } from './templates.js';
-import type { User, ViewKey, WorkRow } from './types.js';
+import type { ViewKey, WorkRow } from './types.js';
 
 const VIEW_TITLES: Record<ViewKey, string> = {
   home: 'Home',
@@ -285,7 +283,6 @@ async function refreshWorkView(): Promise<void> {
   }
 }
 
-const STATUS_ORDER: Record<string, number> = { NEW: 0, REVIEWING: 1, MERGED: 2, ABANDONED: 3 };
 const STATUS_LABEL: Record<string, string> = { NEW: 'open', MERGED: 'merged', ABANDONED: 'abandoned' };
 
 function renderWorkRows(rows: WorkRow[]): void {
@@ -401,10 +398,6 @@ async function toggleComments(row: HTMLElement): Promise<void> {
     drawer.innerHTML = `<div class="comment-error">Failed to load: ${escapeHtml(String(err))}</div>`;
   }
 }
-
-/** unused placeholder kept for potential future date-string parsing */
-function _unused() {}
-
 function updateWorkTabBadge(count: number): void {
   const nav = document.querySelector('.nav-item[data-view="work"] .count');
   if (nav) nav.textContent = String(count);
