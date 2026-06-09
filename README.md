@@ -15,13 +15,17 @@ It runs entirely on your machine. No SaaS, no account, your data stays local.
 ## What it does today
 
 - **Chat** — a general assistant (weather, code, brainstorming, anything),
-  streaming, with memory across turns. Built on
+  streaming, with memory across turns. Starts centered on a clean Welcome and
+  docks to the bottom once you start; "New chat" resets it. Built on
   [`pi-agent-core`](https://github.com/earendil-works/pi).
 - **My work** — your Chromium CLs from Gerrit, grouped by status, with inline
   unresolved review comments. No auth needed for public data.
 - **Bugs** — issues referenced by your CLs, enriched from the Issue Tracker
   using your already-signed-in browser session.
-- **Sessions** — every conversation, resumable.
+- **Sessions** — every conversation, click one to jump back in and replay its
+  full transcript; the model still remembers the thread.
+- **Agents** — a card page of the built-in agents, the future home for
+  choosing and adding your own.
 
 ## Where it's going
 
