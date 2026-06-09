@@ -2,7 +2,6 @@
 // All dynamic data is passed in; nothing here reads from the DOM.
 
 import { escapeHtml } from './dom.js';
-import { AGENTS } from './mock.js';
 
 // ─── shell ──────────────────────────────────────────────────────
 
@@ -136,31 +135,15 @@ const workViewTemplate = (): string => {
 
 // ─── inbox view ─────────────────────────────────────────────────
 
-const AGENT_BLURB: Record<string, string> = {
-  watcher:  'Watches your CLs, bugs, and components — surfaces what matters.',
-  explorer: 'Knows the codebase. Answers questions with sources.',
-  reviewer: 'Reviews a CL before humans do.',
-  fixer:    'Drafts CLs for mechanical, low-risk fixes.',
-};
-
 const agentsViewTemplate = (): string => `
   <div class="view" data-view="agents">
     <div class="body-1col">
       <div class="work-wrap">
         <div class="work-head">
           <div class="work-title">Agents</div>
-          <div class="work-sub">built-in agents · custom ones coming soon</div>
+          <div class="work-sub">define your own agents — coming soon</div>
         </div>
         <div class="agent-grid">
-          ${AGENTS.map(a => `
-            <div class="agent-card" data-agent="${escapeHtml(a.key)}">
-              <div class="agent-card-head">
-                <span class="agent-card-dot ${a.key}"></span>
-                <span class="agent-card-name">${escapeHtml(a.name)}</span>
-                <span class="agent-card-role">${escapeHtml(a.role)}</span>
-              </div>
-              <div class="agent-card-blurb">${escapeHtml(AGENT_BLURB[a.key] ?? '')}</div>
-            </div>`).join('')}
           <div class="agent-card agent-card-new">
             <div class="agent-card-plus">＋</div>
             <div class="agent-card-blurb">Add your own agent — soon</div>

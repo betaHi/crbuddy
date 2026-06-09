@@ -243,7 +243,7 @@ async function hydrateRealData(): Promise<void> {
       markWorkUnconfigured();
     }
   } catch (err) {
-    console.warn('crbuddy: backend not reachable; using mock data', err);
+    console.warn('crbuddy: backend not reachable', err);
   }
 }
 
@@ -412,7 +412,7 @@ function updateWorkTabBadge(count: number): void {
 
 function markWorkUnconfigured(): void {
   const meta = document.querySelector<HTMLElement>('.view[data-view="work"] .work-meta');
-  if (meta) meta.textContent = 'set CRBUDDY_EMAIL to load real data · showing mock';
+  if (meta) meta.textContent = 'set CRBUDDY_EMAIL to load your CLs';
 }
 
 // ─── sessions view ──────────────────────────────────────────────
