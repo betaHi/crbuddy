@@ -68,3 +68,40 @@ export async function getChangeComments(
 ): Promise<Record<string, GerritComment[]>> {
   return get<Record<string, GerritComment[]>>(`/changes/${changeNumber}/comments`);
 }
+
+/**
+ * Pull the commit message off each owned CL and extract bug references.
+ * Recognizes `Bug: 12345`, `Fixed: 12345`, `crbug/12345`, `b/12345`.
+ * Returns a map from bug id → list of CL numbers that mention it (most recent first).
+ */
+export async function listOwnedBugRefs(
+  email: string,
+  limit = 100,
+): Promise<Map<number, number[]>> {
+  const q = encodeURIComponent(`owner:${email}`);
+  const changes = await get<Array<GerritChange & { revisions?: Record<string, { commit?: { message?: string } }> }>>(
+    `/changes/?q=${q}&n=${limit}&o=CURRENT_REVISION&o=CURRENT_COMMIT`,
+  );
+  const map = new Map<number, number[]>();
+  for (const c of changes) {
+    const rev = c.revisions ? Object.values(c.revisions)[0] : undefined;
+    const msg = rev?.commit?.message ?? c.subject ?? '';
+    const found = new Set<number>();
+    for (const m of msg.matchAll(/(?:^|\b)(?:Bug|Fixed):\s*([\d, ]+)/g)) {
+      for (const tok of m[1].split(',')) {
+        const n = Number(tok.trim());
+        if (Number.isFinite(n) && n > 0) found.add(n);
+      }
+    }
+    for (const m of msg.matchAll(/\b(?:crbug|b)\/(\d+)/g)) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > 0) found.add(n);
+    }
+    for (const id of found) {
+      const list = map.get(id) ?? [];
+      list.push(c._number);
+      map.set(id, list);
+    }
+  }
+  return map;
+}
