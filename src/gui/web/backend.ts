@@ -91,6 +91,15 @@ export async function fetchSessions(): Promise<{ sessions: SessionSummary[] }> {
   return (await r.json()) as { sessions: SessionSummary[] };
 }
 
+export interface TranscriptMessage { role: 'user' | 'assistant'; text: string; }
+
+export async function fetchTranscript(id: string): Promise<TranscriptMessage[]> {
+  const r = await fetch(`/api/sessions/${encodeURIComponent(id)}/messages`);
+  if (!r.ok) throw new Error(`/api/sessions/${id}/messages ${r.status}`);
+  const j = (await r.json()) as { messages: TranscriptMessage[] };
+  return j.messages;
+}
+
 // ─── chat streaming ──────────────────────────────────────────────
 
 export type ChatEvent =

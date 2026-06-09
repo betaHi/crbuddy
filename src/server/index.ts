@@ -14,7 +14,7 @@ import type { GerritChange } from './clients/gerrit.js';
 import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
 import { agentEventToFrame, collectMessageText } from './chat/events.js';
 import { chatRuntimeInfo } from './chat/runtime.js';
-import { getOrCreateAgent, listSessions, resetConversation, sessionStats } from './chat/session.js';
+import { getOrCreateAgent, getTranscript, listSessions, resetConversation, sessionStats } from './chat/session.js';
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -108,6 +108,13 @@ app.post('/api/chat/reset', (req, res) => {
 /** GET /api/sessions — live chat conversations (in-memory; lost on restart). */
 app.get('/api/sessions', (_req, res) => {
   res.json({ sessions: listSessions() });
+});
+
+/** GET /api/sessions/:id/messages — replay a conversation's transcript. */
+app.get('/api/sessions/:id/messages', (req, res) => {
+  const t = getTranscript(String(req.params.id));
+  if (t === null) return res.status(404).json({ error: 'conversation not found' });
+  res.json({ messages: t });
 });
 
 /**

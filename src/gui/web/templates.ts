@@ -12,6 +12,7 @@ export const shellTemplate = (): string => `
     <div class="topbar">
       <div class="crumb"><b>Home</b></div>
       <div class="topbar-spacer"></div>
+      <button id="newChatBtn" class="newchat-btn">＋ New chat</button>
     </div>
     ${homeViewTemplate()}
     ${workViewTemplate()}
@@ -95,11 +96,6 @@ const homeViewTemplate = (): string => `
                 <path d="M4 12 L20 4 L13 20 L11 13 Z" fill="currentColor"/>
               </svg>
             </button>
-          </div>
-          <div class="composer-foot">
-            <span class="spacer"></span>
-            <span><span class="kbd">↵</span> send</span>
-            <span><span class="kbd">⇧↵</span> newline</span>
           </div>
         </div>
       </div>

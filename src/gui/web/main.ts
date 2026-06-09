@@ -19,8 +19,24 @@ function mount(): void {
   app.innerHTML = shellTemplate();
   wireNav();
   wireSuggestionsAndComposer();
+  wireNewChat();
   wireGlobalKeys();
   void hydrateRealData();
+}
+
+function wireNewChat(): void {
+  const btn = document.getElementById('newChatBtn');
+  btn?.addEventListener('click', () => newChat());
+}
+
+/** Start a brand-new conversation: fresh id, cleared thread, back to Home. */
+function newChat(): void {
+  const fresh = 'c-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+  setConversationId(fresh);
+  if (_msgList) { _msgList.innerHTML = ''; delete _msgList.dataset.cleared; _msgList.style.display = 'none'; }
+  if (_emptyState) _emptyState.style.display = '';
+  goToView('home');
+  _composer?.focus();
 }
 
 // ─── real data ──────────────────────────────────────────────────
@@ -243,7 +259,7 @@ async function refreshSessionsView(): Promise<void> {
     list.querySelectorAll<HTMLElement>('.session-row').forEach(row => {
       row.addEventListener('click', () => {
         const cid = row.dataset.cid;
-        if (cid) resumeSession(cid);
+        if (cid) void resumeSession(cid);
       });
     });
   } catch (err) {
@@ -346,6 +362,9 @@ function wireNav(): void {
     views.forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset.view === v));
     crumb.innerHTML = `<b>${VIEW_TITLES[v]}</b>`;
     if (location.hash !== `#${v}`) history.replaceState(null, '', `#${v}`);
+    // New chat button only makes sense on Home.
+    const nc = document.getElementById('newChatBtn');
+    if (nc) nc.style.display = v === 'home' ? '' : 'none';
     // Per-view hooks: re-fetch when the view becomes active.
     if (v === 'work') void refreshWorkView();
     if (v === 'sessions') void refreshSessionsView();
@@ -394,18 +413,39 @@ function setConversationId(id: string): void {
 }
 
 /**
- * Resume a past conversation: switch the active id and jump to Home.
- * The server still holds that Agent's transcript, so the next message
- * continues with full memory. (Past turns aren't re-rendered yet — that
- * needs a transcript endpoint; for now the thread starts visually fresh
- * but the model remembers.)
+ * Resume a past conversation: switch the active id, jump to Home, and replay
+ * its transcript so you see the previous turns. The server still holds the
+ * Agent's memory, so the next message continues seamlessly.
  */
-function resumeSession(id: string): void {
+async function resumeSession(id: string): Promise<void> {
   setConversationId(id);
-  // Clear the visible thread so the new conversation starts clean on screen.
-  if (_msgList) { _msgList.innerHTML = ''; delete _msgList.dataset.cleared; _msgList.style.display = 'none'; }
-  if (_emptyState) _emptyState.style.display = '';
   goToView('home');
+  // Reset the visible thread, then replay.
+  _emptyState.style.display = 'none';
+  _msgList.innerHTML = '';
+  _msgList.dataset.cleared = 'true';
+  _msgList.style.display = 'block';
+  try {
+    const { fetchTranscript } = await import('./backend.js');
+    const msgs = await fetchTranscript(id);
+    for (const m of msgs) {
+      if (m.role === 'user') {
+        appendUserMessage(m.text);
+      } else {
+        const a = appendAgentMessage();
+        a.stopThinking();
+        const p = document.createElement('p');
+        p.textContent = m.text;
+        a.body.appendChild(p);
+      }
+    }
+    scrollChatToBottom();
+  } catch {
+    // If the conversation is gone (server restarted), just start fresh.
+    _msgList.innerHTML = '';
+    _msgList.style.display = 'none';
+    _emptyState.style.display = '';
+  }
   _composer?.focus();
 }
 

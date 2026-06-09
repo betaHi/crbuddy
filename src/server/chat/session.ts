@@ -96,3 +96,34 @@ export function listSessions(): SessionSummary[] {
 export function sessionStats() {
   return { active: sessions.size };
 }
+
+export interface TranscriptMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+/**
+ * Replay a conversation's visible transcript (user + assistant turns).
+ * Returns null if the conversation isn't in memory (e.g. after a restart).
+ */
+export function getTranscript(conversationId: string): TranscriptMessage[] | null {
+  const entry = sessions.get(conversationId);
+  if (!entry) return null;
+  const out: TranscriptMessage[] = [];
+  for (const m of entry.agent.state.messages as any[]) {
+    const role = m?.role;
+    if (role !== 'user' && role !== 'assistant') continue;
+    const text = messageText(m);
+    if (text.trim()) out.push({ role, text });
+  }
+  return out;
+}
+
+function messageText(m: any): string {
+  const c = m?.content;
+  if (typeof c === 'string') return c;
+  if (!Array.isArray(c)) return '';
+  return c
+    .map((b: any) => (typeof b === 'string' ? b : b?.type === 'text' ? b.text ?? '' : ''))
+    .join('');
+}
