@@ -6,7 +6,7 @@
  * transcript, so turn N sees turns 1..N-1 for free.
  *
  * v0.1: in-memory Map. Sessions are lost on server restart. Disk persistence
- * (pi-agent-core's jsonl-repo) lands with the Sessions tab milestone.
+ * (pi-agent-core's jsonl-repo) lands later.
  */
 
 import type { Agent } from '@earendil-works/pi-agent-core';
@@ -15,6 +15,7 @@ import { createChatAgent } from './runtime.js';
 
 interface Entry {
   agent: Agent;
+  title: string;
   createdAt: number;
   lastUsedAt: number;
   turns: number;
@@ -22,7 +23,6 @@ interface Entry {
 
 const sessions = new Map<string, Entry>();
 
-/** Evict idle conversations so the Map can't grow unbounded. */
 const MAX_IDLE_MS = 6 * 60 * 60 * 1000; // 6h
 const MAX_SESSIONS = 200;
 
@@ -31,7 +31,6 @@ function evictStale(): void {
   for (const [id, e] of sessions) {
     if (now - e.lastUsedAt > MAX_IDLE_MS) sessions.delete(id);
   }
-  // Hard cap: drop the oldest if we're over budget.
   if (sessions.size > MAX_SESSIONS) {
     const oldest = [...sessions.entries()].sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
     for (let i = 0; i < sessions.size - MAX_SESSIONS; i++) sessions.delete(oldest[i][0]);
@@ -40,9 +39,9 @@ function evictStale(): void {
 
 /**
  * Get the Agent for a conversation, creating it on first use.
- * Pass the same conversationId across prompts to keep memory.
+ * `firstPrompt` is used as the session title when the conversation is new.
  */
-export function getOrCreateAgent(conversationId: string): Agent {
+export function getOrCreateAgent(conversationId: string, firstPrompt?: string): Agent {
   evictStale();
   const existing = sessions.get(conversationId);
   if (existing) {
@@ -53,6 +52,7 @@ export function getOrCreateAgent(conversationId: string): Agent {
   const agent = createChatAgent();
   sessions.set(conversationId, {
     agent,
+    title: titleFrom(firstPrompt),
     createdAt: Date.now(),
     lastUsedAt: Date.now(),
     turns: 1,
@@ -60,9 +60,36 @@ export function getOrCreateAgent(conversationId: string): Agent {
   return agent;
 }
 
+function titleFrom(prompt?: string): string {
+  const t = (prompt ?? '').trim().replace(/\s+/g, ' ');
+  if (!t) return 'New conversation';
+  return t.length > 60 ? t.slice(0, 59) + '…' : t;
+}
+
 /** Drop a conversation (e.g. "new chat"). */
 export function resetConversation(conversationId: string): boolean {
   return sessions.delete(conversationId);
+}
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  turns: number;
+  createdAt: number;
+  lastUsedAt: number;
+}
+
+/** All live conversations, most-recently-used first. */
+export function listSessions(): SessionSummary[] {
+  return [...sessions.entries()]
+    .map(([id, e]) => ({
+      id,
+      title: e.title,
+      turns: e.turns,
+      createdAt: e.createdAt,
+      lastUsedAt: e.lastUsedAt,
+    }))
+    .sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 }
 
 /** Lightweight stats for diagnostics. */

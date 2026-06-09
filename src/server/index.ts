@@ -14,7 +14,7 @@ import type { GerritChange } from './clients/gerrit.js';
 import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
 import { agentEventToFrame, collectMessageText } from './chat/events.js';
 import { chatRuntimeInfo } from './chat/runtime.js';
-import { getOrCreateAgent, resetConversation, sessionStats } from './chat/session.js';
+import { getOrCreateAgent, listSessions, resetConversation, sessionStats } from './chat/session.js';
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -68,7 +68,7 @@ app.post('/api/chat', async (req, res) => {
   res.on('close', () => { if (!finished) { try { unsubscribe?.(); } catch {} } });
 
   try {
-    const agent = getOrCreateAgent(conversationId);
+    const agent = getOrCreateAgent(conversationId, prompt);
     send({ kind: 'agent', name: 'crbuddy' });
 
     let sawDelta = false;
@@ -103,6 +103,11 @@ app.post('/api/chat/reset', (req, res) => {
   if (!id) return res.status(400).json({ error: 'missing conversationId' });
   const existed = resetConversation(id);
   res.json({ ok: true, existed });
+});
+
+/** GET /api/sessions — live chat conversations (in-memory; lost on restart). */
+app.get('/api/sessions', (_req, res) => {
+  res.json({ sessions: listSessions() });
 });
 
 /**

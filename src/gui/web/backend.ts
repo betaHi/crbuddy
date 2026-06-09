@@ -77,6 +77,20 @@ export async function fetchBugs(email?: string): Promise<BugsResponse> {
   return (await r.json()) as BugsResponse;
 }
 
+export interface SessionSummary {
+  id: string;
+  title: string;
+  turns: number;
+  createdAt: number;
+  lastUsedAt: number;
+}
+
+export async function fetchSessions(): Promise<{ sessions: SessionSummary[] }> {
+  const r = await fetch('/api/sessions');
+  if (!r.ok) throw new Error(`/api/sessions ${r.status}`);
+  return (await r.json()) as { sessions: SessionSummary[] };
+}
+
 // ─── chat streaming ──────────────────────────────────────────────
 
 export type ChatEvent =
