@@ -223,8 +223,13 @@ const workViewTemplate = (): string => {
 
           <div class="tabs">
             <div class="tab active" data-tab="cls">CLs</div>
-            <div class="tab disabled" data-tab="bugs" title="Needs OAuth (Issue Tracker) — coming in v0.2">Bugs <span class="badge">soon</span></div>
+            <div class="tab" data-tab="bugs">Bugs</div>
             <div class="tab disabled" data-tab="agent" title="Lights up when agents start handling things for you">Agent-handled <span class="badge">soon</span></div>
+          </div>
+
+          <div class="work-pane" data-pane="cls"></div>
+          <div class="work-pane" data-pane="bugs" style="display:none">
+            <div class="bugs-meta">loading…</div>
           </div>
 
         </div>

@@ -45,25 +45,62 @@ export async function fetchComments(clNumber: number): Promise<CommentItem[]> {
   return j.comments;
 }
 
+export interface BugRow {
+  id: number;
+  ref: string;
+  url: string;
+  title: string;
+  status: string;
+  priority: string;
+  severity: string;
+  component: string;
+  assignee: string;
+  reporter: string;
+  mentionedInCLs: number[];
+  accessible: boolean;
+  mine: boolean;
+}
+
+export interface BugsResponse {
+  email: string;
+  fetchedAt: string;
+  authMode: 'browser-cookie' | 'unauth';
+  count: number;
+  summary?: { mine: number; openOther: number; inaccessible: number; closed: number };
+  rows: BugRow[];
+}
+
+export async function fetchBugs(email?: string): Promise<BugsResponse> {
+  const url = email ? `/api/bugs?email=${encodeURIComponent(email)}` : '/api/bugs';
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`/api/bugs ${r.status}`);
+  return (await r.json()) as BugsResponse;
+}
+
 // ─── chat streaming ──────────────────────────────────────────────
 
 export type ChatEvent =
-  | { kind: 'agent'; name: string; time: string }
+  | { kind: 'agent'; name: string }
   | { kind: 'delta'; text: string }
-  | { kind: 'tool'; name: string }
+  | { kind: 'tool'; name: string; args?: string }
   | { kind: 'tool_end'; name: string; ok: boolean }
   | { kind: 'done' }
   | { kind: 'error'; message: string };
 
 /**
  * Send a prompt to /api/chat and yield SSE events as they arrive.
+ * Pass the same conversationId across calls to keep multi-turn memory.
  * Caller should `for await` and switch on event.kind to update the UI.
  */
-export async function* streamChat(prompt: string, signal?: AbortSignal): AsyncGenerator<ChatEvent> {
+export async function* streamChat(
+  prompt: string,
+  conversationId: string,
+  signal?: AbortSignal,
+): AsyncGenerator<ChatEvent> {
   const r = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt }),
+    body: JSON.stringify({ prompt, conversationId }),
     signal,
   });
   if (!r.ok || !r.body) {

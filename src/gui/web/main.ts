@@ -2,7 +2,7 @@
 // Interactive behavior is a direct port of docs/prototype.html's <script>
 // section, refactored for TypeScript modularity.
 
-import { fetchComments, fetchHealth, fetchWork } from './backend.js';
+import { fetchBugs, fetchComments, fetchHealth, fetchWork } from './backend.js';
 import { $, $$, escapeHtml } from './dom.js';
 import { CHECK_SEQUENCE, OAUTH_DEMO_URL } from './mock.js';
 import { shellTemplate } from './templates.js';
@@ -64,6 +64,7 @@ async function refreshWorkView(): Promise<void> {
   try {
     const data = await fetchWork(_currentEmail);
     renderWorkRows(data.rows);
+    wireWorkTabs();
     const open = data.rows.filter(r => r.status === 'NEW').length;
     const merged = data.rows.filter(r => r.status === 'MERGED').length;
     const aband = data.rows.filter(r => r.status === 'ABANDONED').length;
@@ -84,10 +85,10 @@ const STATUS_ORDER: Record<string, number> = { NEW: 0, REVIEWING: 1, MERGED: 2, 
 const STATUS_LABEL: Record<string, string> = { NEW: 'open', MERGED: 'merged', ABANDONED: 'abandoned' };
 
 function renderWorkRows(rows: WorkRow[]): void {
-  const wrap = document.querySelector<HTMLElement>('.view[data-view="work"] .work-wrap');
-  if (!wrap) return;
-  // Drop old rows and group headers, keep title/meta/tabs.
-  wrap.querySelectorAll('.row, .work-group').forEach(el => el.remove());
+  const pane = document.querySelector<HTMLElement>('.view[data-view="work"] .work-pane[data-pane="cls"]');
+  if (!pane) return;
+  // Clear previous rows + group headers.
+  pane.innerHTML = '';
 
   // Group: review queue first (others' CLs waiting on me), then open, merged, abandoned.
   const buckets: Record<string, WorkRow[]> = {
@@ -103,35 +104,27 @@ function renderWorkRows(rows: WorkRow[]): void {
     { key: 'ABANDONED', label: 'abandoned' },
   ];
 
-  const tabs = wrap.querySelector('.tabs');
-  if (!tabs) return;
-
   let html = '';
   for (const g of order) {
     const list = buckets[g.key];
     if (!list || list.length === 0) continue;
     html += `<div class="work-group">${escapeHtml(g.label)} <span class="work-group-count">${list.length}</span></div>`;
-    // most recent first within a bucket (sort by ISO tooltip if present)
     list.sort((a, b) => (b.ageTooltip ?? '').localeCompare(a.ageTooltip ?? ''));
     html += list.map(workRowHtml).join('');
   }
-  tabs.insertAdjacentHTML('afterend', html);
+  pane.innerHTML = html;
 
   // Wire row interactions.
-  wrap.querySelectorAll<HTMLElement>('.row-cl').forEach(row => {
-    // The ref pill opens the CL on Gerrit.
+  pane.querySelectorAll<HTMLElement>('.row-cl').forEach(row => {
     const refEl = row.querySelector<HTMLElement>('.ref');
     refEl?.addEventListener('click', (e) => {
       e.stopPropagation();
       const url = row.dataset.url;
       if (url) window.open(url, '_blank', 'noopener');
     });
-    // Clicking anywhere else on the row toggles inline comments
-    // (only when there are unresolved ones to show).
     row.addEventListener('click', () => {
       const unresolved = Number(row.dataset.unresolved ?? '0');
       if (!unresolved) {
-        // Nothing to expand; still let users open the CL.
         const url = row.dataset.url;
         if (url) window.open(url, '_blank', 'noopener');
         return;
@@ -218,6 +211,87 @@ function markWorkUnconfigured(): void {
   if (meta) meta.textContent = 'set CRBUDDY_EMAIL to load real data · showing mock';
 }
 
+// ─── Work view: tab switching (CLs / Bugs) ─────────────────────
+
+let _workTabsWired = false;
+let _bugsLoaded = false;
+
+function wireWorkTabs(): void {
+  if (_workTabsWired) return;
+  _workTabsWired = true;
+  const tabs = document.querySelectorAll<HTMLElement>('.view[data-view="work"] .tab[data-tab]');
+  const panes = document.querySelectorAll<HTMLElement>('.view[data-view="work"] .work-pane[data-pane]');
+  tabs.forEach(t => {
+    if (t.classList.contains('disabled')) return;
+    t.addEventListener('click', () => {
+      const key = t.dataset.tab;
+      tabs.forEach(x => x.classList.toggle('active', x === t));
+      panes.forEach(p => p.style.display = p.dataset.pane === key ? '' : 'none');
+      if (key === 'bugs' && !_bugsLoaded) void refreshBugsView();
+    });
+  });
+}
+
+async function refreshBugsView(): Promise<void> {
+  const pane = document.querySelector<HTMLElement>('.view[data-view="work"] .work-pane[data-pane="bugs"]');
+  if (!pane) return;
+  const meta = pane.querySelector<HTMLElement>('.bugs-meta');
+  if (meta) meta.textContent = 'loading bugs from your CLs…';
+  try {
+    const data = await fetchBugs(_currentEmail ?? undefined);
+    _bugsLoaded = true;
+    renderBugRows(pane, data);
+  } catch (err) {
+    if (meta) meta.textContent = `failed: ${String(err)}`;
+  }
+}
+
+function renderBugRows(pane: HTMLElement, data: { rows: any[]; authMode: string; count: number }): void {
+  pane.innerHTML = '';
+  const metaLine = document.createElement('div');
+  metaLine.className = 'bugs-meta';
+  if (data.authMode === 'unauth') {
+    metaLine.innerHTML =
+      `<b>${data.count}</b> bug${data.count === 1 ? '' : 's'} mentioned in your CLs ` +
+      `· no browser cookies found, titles hidden. Sign in to issues.chromium.org in Chrome to enrich.`;
+  } else {
+    const accessible = data.rows.filter(r => r.accessible).length;
+    metaLine.innerHTML =
+      `<b>${accessible}/${data.count}</b> bugs readable · auth: browser-cookie ` +
+      `(${data.count - accessible} private or unaccessible)`;
+  }
+  pane.appendChild(metaLine);
+
+  for (const b of data.rows) {
+    const row = document.createElement('div');
+    row.className = 'row row-bug';
+    row.dataset.url = b.url;
+    const pri = b.priority ? `<div class="bug-pri pri-${b.priority.toLowerCase()}">${escapeHtml(b.priority)}</div>` : `<div class="bug-pri"></div>`;
+    const stat = b.status ? `<div class="bug-stat">${escapeHtml(b.status)}</div>` : `<div class="bug-stat"></div>`;
+    const comp = b.component ? `<div class="bug-comp">${escapeHtml(b.component)}</div>` : `<div class="bug-comp"></div>`;
+    const titleHtml = b.accessible
+      ? escapeHtml(b.title)
+      : `<span class="bug-private">${escapeHtml(b.title)}</span>`;
+    const cls = b.mentionedInCLs.slice(0, 3).map((n: number) => `cl/${n}`).join(' · ');
+    row.innerHTML = `
+      <div class="ref">${escapeHtml(b.ref)}</div>
+      ${pri}
+      ${stat}
+      <div class="title">${titleHtml}</div>
+      ${comp}
+      <div class="bug-cls">${escapeHtml(cls)}</div>
+    `;
+    row.addEventListener('click', () => window.open(b.url, '_blank', 'noopener'));
+    pane.appendChild(row);
+  }
+  if (data.rows.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'bugs-meta';
+    empty.textContent = 'No bug references found in your CL commit messages.';
+    pane.appendChild(empty);
+  }
+}
+
 // ─── tab navigation ─────────────────────────────────────────────
 
 function wireNav(): void {
@@ -255,6 +329,20 @@ let _emptyState!: HTMLElement;
 let _msgList!: HTMLElement;
 let _composer!: HTMLTextAreaElement;
 let _streaming = false;
+
+/**
+ * One stable conversation id per browser-tab session, so multi-turn memory
+ * survives navigation between views (and page reloads within the tab).
+ * "New chat" can clear it later to start fresh.
+ */
+function conversationId(): string {
+  let id = sessionStorage.getItem('crbuddy.conversationId');
+  if (!id) {
+    id = 'c-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+    sessionStorage.setItem('crbuddy.conversationId', id);
+  }
+  return id;
+}
 
 function ensureChatVisible(): void {
   _emptyState.style.display = 'none';
@@ -328,7 +416,7 @@ async function sendPrompt(text: string): Promise<void> {
   _composer.disabled = true;
   ensureChatVisible();
   appendUserMessage(text);
-  const agent = appendAgentMessage('Explorer');
+  const agent = appendAgentMessage('crbuddy');
   // The streamed text accumulates into a single <p>.
   const textParagraph = document.createElement('p');
   textParagraph.textContent = '';
@@ -336,18 +424,24 @@ async function sendPrompt(text: string): Promise<void> {
 
   try {
     const { streamChat } = await import('./backend.js');
-    for await (const ev of streamChat(text)) {
+    // pi's message_end re-emits the user's own prompt as the first delta;
+    // skip exactly one delta if it matches what we just sent.
+    let pendingEcho = text.trim();
+    for await (const ev of streamChat(text, conversationId())) {
       switch (ev.kind) {
         case 'agent':
-          // Already rendered the bubble; could update name/time here if needed.
           break;
         case 'tool':
-          agent.addTool(ev.name);
+          agent.addTool(ev.args ? `${ev.name}(${ev.args})` : ev.name);
           break;
         case 'tool_end':
-          // Could mark the chip as ok/err; for now we no-op.
           break;
         case 'delta':
+          if (pendingEcho && ev.text.trim() === pendingEcho) {
+            pendingEcho = '';
+            break;
+          }
+          pendingEcho = '';
           textParagraph.textContent = (textParagraph.textContent ?? '') + ev.text;
           scrollChatToBottom();
           break;
@@ -358,7 +452,6 @@ async function sendPrompt(text: string): Promise<void> {
             `⚠ ${ev.message}`;
           break;
         case 'done':
-          // stream complete
           break;
       }
     }

@@ -2,15 +2,19 @@
 // proxies these through Vite). No auth in v0.1 — only public endpoints.
 
 import express from 'express';
-import { createExplorer } from './agents/explorer.js';
 import {
   GERRIT_BASE,
   getChangeComments,
   listOpenOwnedCLs,
+  listOwnedBugRefs,
   listOwnedCLs,
   listReviewQueue,
 } from './clients/gerrit.js';
 import type { GerritChange } from './clients/gerrit.js';
+import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
+import { agentEventToFrame, collectMessageText } from './chat/events.js';
+import { chatRuntimeInfo } from './chat/runtime.js';
+import { getOrCreateAgent, resetConversation, sessionStats } from './chat/session.js';
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -25,23 +29,24 @@ app.get('/api/health', (_req, res) => {
       baseURL: process.env.ANTHROPIC_BASE_URL ?? null,
       model:   process.env.ANTHROPIC_MODEL ?? null,
     },
+    chat: { ...chatRuntimeInfo(), ...sessionStats() },
   });
 });
 
 /**
- * POST /api/chat   body: { prompt: string }
- * Streams Explorer's response as text/event-stream.
+ * POST /api/chat   body: { prompt: string, conversationId?: string }
+ * Streams the assistant's response as text/event-stream.
  *
- * Each SSE message is a JSON object with one of:
- *   { kind: "agent", name, time }              — message header
- *   { kind: "delta", text }                    — token delta
- *   { kind: "tool",  name, args? }             — tool starting
- *   { kind: "tool_end", name, ok }             — tool finished
- *   { kind: "done" }                           — turn complete
- *   { kind: "error", message }                 — fatal error
+ * Multi-turn memory: pass the same conversationId across requests; the
+ * conversation registry (chat/session.ts) reuses one pi-agent-core Agent,
+ * so each turn sees the prior ones. Omit it to get a one-off (still works,
+ * just no memory).
+ *
+ * SSE frame shapes are defined in chat/events.ts.
  */
 app.post('/api/chat', async (req, res) => {
   const prompt = String((req.body && req.body.prompt) ?? '').trim();
+  const conversationId = String((req.body && req.body.conversationId) ?? '') || `anon-${Date.now()}`;
   if (!prompt) {
     res.status(400).json({ error: 'missing prompt' });
     return;
@@ -54,56 +59,50 @@ app.post('/api/chat', async (req, res) => {
 
   const send = (obj: unknown) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
 
-  let explorer: Awaited<ReturnType<typeof createExplorer>> | null = null;
   let unsubscribe: (() => void) | null = null;
-
-  const cleanup = () => {
-    try { unsubscribe?.(); } catch {}
-    try { explorer?.dispose(); } catch {}
-    explorer = null;
-  };
-
-  req.on('close', cleanup);
+  let finished = false;
+  // Tear down only if the *response* closes before we finish normally
+  // (i.e. the client actually went away mid-stream). Listening on `req`
+  // 'close' is wrong: for a buffered POST it fires once the request body
+  // is fully read, which aborts the agent run after its first event.
+  res.on('close', () => { if (!finished) { try { unsubscribe?.(); } catch {} } });
 
   try {
-    explorer = await createExplorer();
-    send({ kind: 'agent', name: 'Explorer', time: 'now' });
+    const agent = getOrCreateAgent(conversationId);
+    send({ kind: 'agent', name: 'crbuddy' });
 
     let sawDelta = false;
-    let lastFinalText = '';
-
-    unsubscribe = explorer.session.subscribe((event: any) => {
-      if (event.type === 'message_update') {
-        const am = event.assistantMessageEvent;
-        if (am?.type === 'text_delta' && typeof am.delta === 'string') {
-          sawDelta = true;
-          send({ kind: 'delta', text: am.delta });
-        }
-      } else if (event.type === 'message_end' && event.message) {
-        // If pi didn't stream (e.g. provider returned in one shot), use the final text.
-        if (!sawDelta) {
-          const text = collectMessageText(event.message);
-          if (text && text !== lastFinalText) {
-            lastFinalText = text;
-            send({ kind: 'delta', text });
-          }
-        }
-      } else if (event.type === 'tool_execution_start') {
-        send({ kind: 'tool', name: event.toolName ?? 'tool' });
-      } else if (event.type === 'tool_execution_end') {
-        send({ kind: 'tool_end', name: event.toolName ?? 'tool', ok: !event.isError });
+    unsubscribe = agent.subscribe((event: any) => {
+      const frame = agentEventToFrame(event);
+      if (frame) {
+        if (frame.kind === 'delta') sawDelta = true;
+        send(frame);
+      } else if (event?.type === 'message_end' && event.message && !sawDelta) {
+        // Provider returned in one shot instead of streaming — emit final text.
+        const text = collectMessageText(event.message);
+        if (text) send({ kind: 'delta', text });
       }
     });
 
-    await explorer.session.prompt(prompt);
+    await agent.prompt(prompt);
+    finished = true;
+    try { unsubscribe?.(); } catch {}
     send({ kind: 'done' });
     res.end();
   } catch (err) {
+    finished = true;
+    try { unsubscribe?.(); } catch {}
     send({ kind: 'error', message: String(err instanceof Error ? err.message : err) });
     res.end();
-  } finally {
-    cleanup();
   }
+});
+
+/** POST /api/chat/reset { conversationId } — start a fresh conversation. */
+app.post('/api/chat/reset', (req, res) => {
+  const id = String((req.body && req.body.conversationId) ?? '');
+  if (!id) return res.status(400).json({ error: 'missing conversationId' });
+  const existed = resetConversation(id);
+  res.json({ ok: true, existed });
 });
 
 /**
@@ -123,6 +122,97 @@ app.get('/api/work', async (req, res) => {
       email,
       fetchedAt: new Date().toISOString(),
       rows: [...owned.map(c => toRow(c, 'owner')), ...reviewing.map(c => toRow(c, 'reviewer'))],
+    });
+  } catch (err) {
+    res.status(502).json({ error: String(err) });
+  }
+});
+
+/**
+ * GET /api/bugs?email=<email>
+ * Returns bugs referenced from the user's CLs, enriched with title / status /
+ * priority / component fetched from Issue Tracker using local browser cookies.
+ * If cookie auth isn't available, returns the raw refs only.
+ */
+app.get('/api/bugs', async (req, res) => {
+  const email = String(req.query.email ?? DEFAULT_EMAIL);
+  if (!email) return res.status(400).json({ error: 'missing email' });
+  try {
+    const refs = await listOwnedBugRefs(email, 150);
+    const ids = [...refs.keys()];
+    const ready = issueTrackerReady();
+    const issues = ready ? await getIssues(ids) : [];
+    const byId = new Map(issues.map(i => [i.id, i]));
+    const me = email.toLowerCase();
+    const meLocal = me.split('@')[0] ?? '';
+    const meDomain = me.split('@')[1] ?? '';
+
+    /** Buganizer abbreviates assignee emails like "ab...@example.com".
+     *  Match against the user's full email, tolerating that ellipsis. */
+    const isMine = (asn: string): boolean => {
+      if (!asn) return false;
+      const a = asn.toLowerCase();
+      if (a === me) return true;
+      const m = /^([a-z0-9]+)\.\.\.@(.+)$/.exec(a);
+      if (!m) return false;
+      const [, prefix, domain] = m;
+      return domain === meDomain && meLocal.startsWith(prefix);
+    };
+
+    /** 0 = needs me now, 3 = terminal/closed. Lower sorts first. */
+    const TERMINAL = new Set([
+      'FIXED', 'VERIFIED', 'OBSOLETE', 'DUPLICATE',
+      'NOT_REPRODUCIBLE', 'INTENDED_BEHAVIOR', 'INFEASIBLE',
+    ]);
+    const bucket = (r: { status: string; assignee: string; accessible: boolean }): number => {
+      const terminal = TERMINAL.has(r.status);
+      if (!r.accessible) return 2;                    // private bugs in the middle
+      if (isMine(r.assignee) && !terminal) return 0;  // mine + open: top
+      if (!terminal) return 1;                        // other open
+      return 3;                                       // closed: bottom
+    };
+
+    const rows = ids
+      .map(id => {
+        const cls = refs.get(id) ?? [];
+        const i = byId.get(id);
+        return {
+          id,
+          ref: `crbug/${id}`,
+          url: `https://issues.chromium.org/issues/${id}`,
+          title: i?.title ?? '(private or no access)',
+          status: i?.status ?? '',
+          priority: i?.priority ?? '',
+          severity: i?.severity ?? '',
+          component: i?.component ?? '',
+          assignee: i?.assignee ?? '',
+          reporter: i?.reporter ?? '',
+          mentionedInCLs: cls,
+          accessible: !!i,
+          mine: !!i && isMine(i.assignee),
+        };
+      })
+      .sort((a, b) => {
+        const ba = bucket(a), bb = bucket(b);
+        if (ba !== bb) return ba - bb;
+        // Within the same bucket, more recently referenced (= higher max CL number) first.
+        const aMax = Math.max(...a.mentionedInCLs, 0);
+        const bMax = Math.max(...b.mentionedInCLs, 0);
+        return bMax - aMax;
+      });
+
+    res.json({
+      email,
+      fetchedAt: new Date().toISOString(),
+      authMode: ready ? 'browser-cookie' : 'unauth',
+      count: rows.length,
+      summary: {
+        mine:         rows.filter(r => r.accessible && r.mine && !TERMINAL.has(r.status)).length,
+        openOther:    rows.filter(r => r.accessible && !r.mine && !TERMINAL.has(r.status)).length,
+        inaccessible: rows.filter(r => !r.accessible).length,
+        closed:       rows.filter(r => r.accessible && TERMINAL.has(r.status)).length,
+      },
+      rows,
     });
   } catch (err) {
     res.status(502).json({ error: String(err) });
@@ -186,23 +276,6 @@ app.get('/api/cls', async (req, res) => {
     res.status(502).json({ error: String(err) });
   }
 });
-
-/** Extract text from an assistant message regardless of internal shape. */
-function collectMessageText(message: any): string {
-  if (!message) return '';
-  const role = message.role;
-  if (role && role !== 'assistant') return '';
-  const content = message.content;
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .map((block: any) => {
-      if (typeof block === 'string') return block;
-      if (block?.type === 'text' && typeof block.text === 'string') return block.text;
-      return '';
-    })
-    .join('');
-}
 
 function toRow(c: GerritChange, role: 'owner' | 'reviewer') {
   const status = c.status; // NEW | MERGED | ABANDONED

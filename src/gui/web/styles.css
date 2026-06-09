@@ -739,6 +739,46 @@ body {
 }
 .comment-error { color: var(--red); }
 
+/* ─── Bugs pane ───────────────────────── */
+.bugs-meta {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin: 8px 0 16px;
+}
+.bugs-meta b { color: var(--text); font-weight: 600; }
+
+.row.row-bug {
+  grid-template-columns: 100px 50px 80px 1fr 180px 140px;
+}
+.bug-pri {
+  font-size: 11px; font-weight: 500;
+  text-align: center;
+  padding: 2px 7px; border-radius: 4px;
+  background: var(--panel-2); color: var(--text-mute);
+}
+.bug-pri.pri-p0, .bug-pri.pri-p1 { background: rgba(181,74,74,.10); color: var(--red); }
+.bug-pri.pri-p2 { background: rgba(176,122,31,.10); color: var(--yellow); }
+.bug-pri.pri-p3, .bug-pri.pri-p4 { background: var(--panel-2); color: var(--text-dim); }
+.bug-stat {
+  font-size: 11px; text-align: center;
+  padding: 2px 7px; border-radius: 999px;
+  background: var(--panel-2); color: var(--text-dim);
+  letter-spacing: 0.02em;
+}
+.bug-comp {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bug-cls {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  text-align: right;
+}
+.bug-private { color: var(--text-mute); font-style: italic; }
+
 @media (max-width: 1100px) {
   .body-3col { grid-template-columns: 1fr; }
   .activity { display: none; }
