@@ -11,7 +11,7 @@ export interface Agent {
   status: AgentStatus;
 }
 
-export type ViewKey = 'home' | 'work' | 'inbox' | 'sessions';
+export type ViewKey = 'home' | 'work' | 'agents' | 'sessions';
 
 export type MessageAuthor = 'user' | 'orch' | 'watcher' | 'explorer' | 'reviewer' | 'fixer';
 export type Severity = 'red' | 'yellow' | 'accent';

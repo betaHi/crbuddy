@@ -395,7 +395,19 @@ body {
   height: calc(100vh - 52px);
   overflow: hidden;
 }
-.chat-scroll { flex: 1; overflow-y: auto; padding: 32px 0 24px; }
+.chat-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 32px 0 24px; }
+
+/* idle = first load, no messages yet: center the welcome + composer together */
+.chat-wrap.idle { justify-content: center; }
+.chat-wrap.idle .chat-scroll { flex: 0 0 auto; overflow: visible; padding: 0; }
+.chat-wrap.idle .chat-empty { min-height: auto; margin-bottom: 8px; }
+.chat-wrap.idle .composer-wrap { border-top: 0; background: transparent; }
+/* one-shot slide when the composer drops to the bottom on first message */
+.composer-wrap.drop { animation: composer-drop .38s cubic-bezier(.2,.7,.3,1); }
+@keyframes composer-drop {
+  from { transform: translateY(-20vh); opacity: .55; }
+  to   { transform: translateY(0);     opacity: 1; }
+}
 .chat-empty { max-width: 720px; margin: 0 auto; padding: 0 32px;
   text-align: center; min-height: 50vh; display: flex; align-items: center; justify-content: center; }
 .chat-greet {
@@ -551,7 +563,7 @@ body {
   transition: border-color .12s;
 }
 .composer:focus-within { border-color: var(--accent); }
-.composer-row { display: flex; align-items: flex-end; gap: 8px; }
+.composer-row { display: flex; align-items: center; gap: 8px; }
 .composer textarea {
   flex: 1;
   width: 100%;
@@ -561,7 +573,8 @@ body {
   font-family: var(--sans);
   font-size: 14px;
   line-height: 1.5;
-  min-height: 22px;
+  min-height: 20px;
+  padding: 4px 0;
 }
 .composer textarea::placeholder { color: var(--text-mute); }
 .send-btn {
@@ -665,6 +678,44 @@ body {
 
 /* ─── my work (tasks) page ─────────────── */
 .work-wrap { padding: 24px 32px 60px; max-width: 1000px; }
+
+/* ─── agents card grid ─────────────────────── */
+.agent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.agent-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 16px;
+  cursor: pointer;
+  transition: border-color .14s, transform .1s, box-shadow .14s;
+}
+.agent-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(64,71,80,.07);
+}
+.agent-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.agent-card-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.agent-card-dot.watcher  { background: var(--yellow); }
+.agent-card-dot.explorer { background: var(--cyan); }
+.agent-card-dot.reviewer { background: var(--accent); }
+.agent-card-dot.fixer    { background: var(--green); }
+.agent-card-name { font-weight: 600; font-size: 14px; color: var(--text); }
+.agent-card-role { margin-left: auto; font-size: 11px; color: var(--text-mute);
+  background: var(--panel-2); padding: 2px 8px; border-radius: 999px; }
+.agent-card-blurb { font-size: 12.5px; color: var(--text-dim); line-height: 1.5; }
+.agent-card-new {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 6px;
+  border-style: dashed; color: var(--text-mute);
+}
+.agent-card-new:hover { transform: none; box-shadow: none; }
+.agent-card-plus { font-size: 22px; color: var(--text-mute); }
 .work-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 4px; }
 .work-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
 .work-sub   { color: var(--text-mute); font-size: 13px; }

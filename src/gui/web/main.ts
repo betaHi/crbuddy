@@ -10,7 +10,7 @@ import type { User, ViewKey, WorkRow } from './types.js';
 const VIEW_TITLES: Record<ViewKey, string> = {
   home: 'Home',
   work: 'My work',
-  inbox: 'Inbox',
+  agents: 'Agents',
   sessions: 'Sessions',
 };
 
@@ -21,6 +21,7 @@ function mount(): void {
   wireSuggestionsAndComposer();
   wireNewChat();
   wireGlobalKeys();
+  setIdle(true);
   void hydrateRealData();
 }
 
@@ -35,6 +36,7 @@ function newChat(): void {
   setConversationId(fresh);
   if (_msgList) { _msgList.innerHTML = ''; delete _msgList.dataset.cleared; _msgList.style.display = 'none'; }
   if (_emptyState) _emptyState.style.display = '';
+  setIdle(true);
   goToView('home');
   _composer?.focus();
 }
@@ -382,7 +384,7 @@ function wireNav(): void {
   activate('home');
   window.addEventListener('hashchange', () => {
     const h = location.hash.replace('#', '') as ViewKey;
-    if ((['home', 'work', 'inbox', 'sessions'] as ViewKey[]).includes(h)) activate(h);
+    if ((['home', 'work', 'agents', 'sessions'] as ViewKey[]).includes(h)) activate(h);
   });
 }
 
@@ -421,6 +423,7 @@ async function resumeSession(id: string): Promise<void> {
   setConversationId(id);
   goToView('home');
   // Reset the visible thread, then replay.
+  setIdle(false);
   _emptyState.style.display = 'none';
   _msgList.innerHTML = '';
   _msgList.dataset.cleared = 'true';
@@ -449,14 +452,35 @@ async function resumeSession(id: string): Promise<void> {
   _composer?.focus();
 }
 
+function chatWrap(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('.view[data-view="home"] .chat-wrap');
+}
+
+/** Centered welcome+composer state, before any message. */
+function setIdle(on: boolean): void {
+  const w = chatWrap();
+  if (w) w.classList.toggle('idle', on);
+}
+
 function ensureChatVisible(): void {
+  const wrap = chatWrap();
+  const wasIdle = wrap?.classList.contains('idle');
   _emptyState.style.display = 'none';
   if (_msgList.dataset.cleared !== 'true') {
-    // Drop the demo conversation that the template ships with.
     _msgList.innerHTML = '';
     _msgList.dataset.cleared = 'true';
   }
   _msgList.style.display = 'block';
+  if (wasIdle) {
+    wrap?.classList.remove('idle');
+    // play the one-shot drop animation as the composer moves to the bottom
+    const cw = document.querySelector<HTMLElement>('.view[data-view="home"] .composer-wrap');
+    if (cw) {
+      cw.classList.remove('drop');
+      void cw.offsetWidth; // reflow to restart the animation
+      cw.classList.add('drop');
+    }
+  }
 }
 
 function appendUserMessage(text: string): void {

@@ -16,7 +16,7 @@ export const shellTemplate = (): string => `
     </div>
     ${homeViewTemplate()}
     ${workViewTemplate()}
-    ${inboxViewTemplate()}
+    ${agentsViewTemplate()}
     ${sessionsViewTemplate()}
   </main>
 `;
@@ -48,22 +48,12 @@ const sidebarTemplate = (): string => `
     <div class="nav-group">
       <div class="nav-item active" data-view="home"><span class="nav-icon">◇</span> Home</div>
       <div class="nav-item" data-view="work"><span class="nav-icon">☰</span> My work</div>
-      <div class="nav-item" data-view="inbox"><span class="nav-icon">●</span> Inbox</div>
       <div class="nav-item" data-view="sessions"><span class="nav-icon">⌗</span> Sessions</div>
     </div>
 
     <div class="nav-group">
-      <div class="nav-label">Agents</div>
-      ${AGENTS.map(a => `
-        <div class="agent-row">
-          <span class="agent-status ${a.status}"></span>
-          <span class="agent-name">${escapeHtml(a.name)}</span>
-          <span class="agent-role">${escapeHtml(a.role)}</span>
-        </div>`).join('')}
-    </div>
-
-    <div class="nav-group">
       <div class="nav-label">Workspace</div>
+      <div class="nav-item" data-view="agents"><span class="nav-icon">◆</span> Agents</div>
       <div class="nav-item"><span class="nav-icon">⊙</span> Memory</div>
       <div class="nav-item"><span class="nav-icon">⚙</span> Settings</div>
     </div>
@@ -136,15 +126,36 @@ const workViewTemplate = (): string => {
 
 // ─── inbox view ─────────────────────────────────────────────────
 
-const inboxViewTemplate = (): string => `
-  <div class="view" data-view="inbox">
+const AGENT_BLURB: Record<string, string> = {
+  watcher:  'Watches your CLs, bugs, and components — surfaces what matters.',
+  explorer: 'Knows the codebase. Answers questions with sources.',
+  reviewer: 'Reviews a CL before humans do.',
+  fixer:    'Drafts CLs for mechanical, low-risk fixes.',
+};
+
+const agentsViewTemplate = (): string => `
+  <div class="view" data-view="agents">
     <div class="body-1col">
       <div class="work-wrap">
         <div class="work-head">
-          <div class="work-title">Inbox</div>
-          <div class="work-sub">things that need your approval or decision</div>
+          <div class="work-title">Agents</div>
+          <div class="work-sub">built-in agents · custom ones coming soon</div>
         </div>
-        <div class="work-meta">nothing pending</div>
+        <div class="agent-grid">
+          ${AGENTS.map(a => `
+            <div class="agent-card" data-agent="${escapeHtml(a.key)}">
+              <div class="agent-card-head">
+                <span class="agent-card-dot ${a.key}"></span>
+                <span class="agent-card-name">${escapeHtml(a.name)}</span>
+                <span class="agent-card-role">${escapeHtml(a.role)}</span>
+              </div>
+              <div class="agent-card-blurb">${escapeHtml(AGENT_BLURB[a.key] ?? '')}</div>
+            </div>`).join('')}
+          <div class="agent-card agent-card-new">
+            <div class="agent-card-plus">＋</div>
+            <div class="agent-card-blurb">Add your own agent — soon</div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
