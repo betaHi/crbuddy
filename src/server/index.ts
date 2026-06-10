@@ -9,6 +9,7 @@ import {
   listOwnedBugRefs,
   listOwnedCLs,
   listReviewQueue,
+  listReviewedByMe,
 } from './clients/gerrit.js';
 import type { GerritChange } from './clients/gerrit.js';
 import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
@@ -139,14 +140,21 @@ app.get('/api/work', async (req, res) => {
   const email = String(req.query.email ?? DEFAULT_EMAIL);
   if (!email) return res.status(400).json({ error: 'missing email; set CRBUDDY_EMAIL or pass ?email=' });
   try {
-    const [owned, reviewing] = await Promise.all([
+    const [owned, reviewing, reviewed] = await Promise.all([
       listOwnedCLs(email, 300),
       listReviewQueue(email, 50),
+      listReviewedByMe(email, 50),
     ]);
+    // A CL in my open review queue shouldn't also show under "reviewed".
+    const queueIds = new Set(reviewing.map(c => c._number));
     res.json({
       email,
       fetchedAt: new Date().toISOString(),
-      rows: [...owned.map(c => toRow(c, 'owner')), ...reviewing.map(c => toRow(c, 'reviewer'))],
+      rows: [
+        ...owned.map(c => toRow(c, 'owner')),
+        ...reviewing.map(c => toRow(c, 'reviewer')),
+        ...reviewed.filter(c => !queueIds.has(c._number)).map(c => toRow(c, 'reviewed')),
+      ],
     });
   } catch (err) {
     res.status(502).json({ error: String(err) });
@@ -302,12 +310,16 @@ app.get('/api/cls', async (req, res) => {
   }
 });
 
-function toRow(c: GerritChange, role: 'owner' | 'reviewer') {
+function toRow(c: GerritChange, role: 'owner' | 'reviewer' | 'reviewed') {
   const status = c.status; // NEW | MERGED | ABANDONED
   const url = `${GERRIT_BASE}/c/${encodeURIComponent(c.project)}/+/${c._number}`;
   let who: string;
   if (role === 'reviewer') {
     who = 'awaiting your review';
+  } else if (role === 'reviewed') {
+    who = status === 'MERGED' ? 'reviewed · merged'
+        : status === 'ABANDONED' ? 'reviewed · abandoned'
+        : 'reviewed';
   } else if (status === 'MERGED') {
     who = 'merged';
   } else if (status === 'ABANDONED') {

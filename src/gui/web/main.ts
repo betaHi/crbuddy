@@ -230,41 +230,65 @@ function newChat(): void {
 // ─── real data ──────────────────────────────────────────────────
 
 let _currentEmail: string | null = null;
+const EMAIL_KEY = 'crbuddy.email';
 
 async function hydrateRealData(): Promise<void> {
-  try {
-    const health = await fetchHealth();
-    if (health.defaultEmail) {
-      _currentEmail = health.defaultEmail;
-      await refreshWorkView();
-    } else {
-      markWorkUnconfigured();
+  // Email priority: saved value → backend default (CRBUDDY_EMAIL). The user
+  // can override it any time via the My work email box.
+  let email = localStorage.getItem(EMAIL_KEY);
+  if (!email) {
+    try {
+      const health = await fetchHealth();
+      email = health.defaultEmail ?? null;
+    } catch (err) {
+      console.warn('crbuddy: backend not reachable', err);
     }
-  } catch (err) {
-    console.warn('crbuddy: backend not reachable', err);
+  }
+  wireWorkEmail(email ?? '');
+  if (email) {
+    _currentEmail = email;
+    await refreshWorkView();
   }
 }
+
+/** Wire the My work email input + Reload button. */
+function wireWorkEmail(initial: string): void {
+  const input = document.getElementById('workEmail') as HTMLInputElement | null;
+  const btn = document.getElementById('workReload');
+  if (!input || !btn) return;
+  input.value = initial;
+
+  const go = () => {
+    const email = input.value.trim();
+    if (!email) return;
+    localStorage.setItem(EMAIL_KEY, email);
+    _currentEmail = email;
+    void refreshWorkView();
+  };
+  btn.addEventListener('click', go);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+}
+
+let _workReqSeq = 0;
 
 async function refreshWorkView(): Promise<void> {
   const view = document.querySelector<HTMLElement>('.view[data-view="work"]');
   if (!view) return;
   const meta = view.querySelector<HTMLElement>('.work-meta');
 
-  // Resolve the email lazily — first call, _currentEmail is null until /api/health.
   if (!_currentEmail) {
-    try {
-      const health = await fetchHealth();
-      _currentEmail = health.defaultEmail;
-    } catch {
-      if (meta) meta.textContent = 'backend not reachable';
-      return;
-    }
+    if (meta) meta.textContent = 'enter your email and hit Reload';
+    return;
   }
-  if (!_currentEmail) { markWorkUnconfigured(); return; }
 
+  // Only the latest call may write the result — refreshWorkView fires from
+  // hydrate, the Reload button, and every tab activation, so stale/aborted
+  // overlapping requests must not clobber a successful one.
+  const seq = ++_workReqSeq;
   if (meta) meta.textContent = `loading from Gerrit for ${_currentEmail}…`;
   try {
     const data = await fetchWork(_currentEmail);
+    if (seq !== _workReqSeq) return; // superseded
     renderWorkRows(data.rows);
     wireWorkTabs();
     const open = data.rows.filter(r => r.status === 'NEW').length;
@@ -278,6 +302,7 @@ async function refreshWorkView(): Promise<void> {
     updateWorkTabBadge(open);
     console.log(`[crbuddy] rendered ${data.rows.length} CL rows`);
   } catch (err) {
+    if (seq !== _workReqSeq) return; // a newer request is in flight; ignore this error
     if (meta) meta.textContent = `failed to load: ${String(err)}`;
     console.error('[crbuddy] refreshWorkView failed:', err);
   }
@@ -291,16 +316,20 @@ function renderWorkRows(rows: WorkRow[]): void {
   // Clear previous rows + group headers.
   pane.innerHTML = '';
 
-  // Group: review queue first (others' CLs waiting on me), then open, merged, abandoned.
+  // Groups: review queue (others' CLs waiting on me) → my open → reviewed
+  // (CLs I voted on) → my merged → my abandoned.
+  const owned = (r: WorkRow) => r.role !== 'reviewer' && r.role !== 'reviewed';
   const buckets: Record<string, WorkRow[]> = {
     REVIEW:    rows.filter(r => r.role === 'reviewer'),
-    NEW:       rows.filter(r => r.role !== 'reviewer' && r.status === 'NEW'),
-    MERGED:    rows.filter(r => r.role !== 'reviewer' && r.status === 'MERGED'),
-    ABANDONED: rows.filter(r => r.role !== 'reviewer' && r.status === 'ABANDONED'),
+    NEW:       rows.filter(r => owned(r) && r.status === 'NEW'),
+    REVIEWED:  rows.filter(r => r.role === 'reviewed'),
+    MERGED:    rows.filter(r => owned(r) && r.status === 'MERGED'),
+    ABANDONED: rows.filter(r => owned(r) && r.status === 'ABANDONED'),
   };
   const order: { key: string; label: string }[] = [
     { key: 'REVIEW',    label: 'awaiting your review' },
     { key: 'NEW',       label: 'open' },
+    { key: 'REVIEWED',  label: 'reviewed' },
     { key: 'MERGED',    label: 'merged' },
     { key: 'ABANDONED', label: 'abandoned' },
   ];
@@ -401,11 +430,6 @@ async function toggleComments(row: HTMLElement): Promise<void> {
 function updateWorkTabBadge(count: number): void {
   const nav = document.querySelector('.nav-item[data-view="work"] .count');
   if (nav) nav.textContent = String(count);
-}
-
-function markWorkUnconfigured(): void {
-  const meta = document.querySelector<HTMLElement>('.view[data-view="work"] .work-meta');
-  if (meta) meta.textContent = 'set CRBUDDY_EMAIL to load your CLs';
 }
 
 // ─── sessions view ──────────────────────────────────────────────

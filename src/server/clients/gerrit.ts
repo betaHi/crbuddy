@@ -53,6 +53,12 @@ export async function listReviewQueue(email: string, limit = 25): Promise<Gerrit
   return get<GerritChange[]>(`/changes/?q=${q}&n=${limit}`);
 }
 
+/** CLs the user has actually reviewed (cast a Code-Review vote on), not their own. */
+export async function listReviewedByMe(email: string, limit = 50): Promise<GerritChange[]> {
+  const q = encodeURIComponent(`label:Code-Review,user=${email} -owner:${email}`);
+  return get<GerritChange[]>(`/changes/?q=${q}&n=${limit}`);
+}
+
 export interface GerritComment {
   author?: { name?: string; email?: string };
   line?: number;

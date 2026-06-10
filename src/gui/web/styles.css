@@ -780,6 +780,30 @@ body {
 .agent-card-new:hover { transform: none; box-shadow: none; }
 .agent-card-plus { font-size: 22px; color: var(--text-mute); }
 .work-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 4px; }
+
+.work-emailbar { display: flex; gap: 8px; margin: 12px 0 14px; max-width: 520px; }
+.work-email-input {
+  flex: 1;
+  font-family: var(--sans); font-size: 13px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 7px 11px;
+  outline: 0;
+  transition: border-color .12s, box-shadow .12s;
+}
+.work-email-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.work-email-input::placeholder { color: var(--text-mute); }
+.work-reload-btn {
+  font-family: var(--sans); font-size: 13px; font-weight: 500;
+  color: #fff; background: var(--accent);
+  border: 0; border-radius: 8px;
+  padding: 7px 16px;
+  cursor: pointer;
+  transition: filter .12s;
+}
+.work-reload-btn:hover { filter: brightness(1.06); }
 .work-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
 .work-sub   { color: var(--text-mute); font-size: 13px; }
 .work-meta  { color: var(--text-mute); font-size: 12.5px; margin-bottom: 20px; }

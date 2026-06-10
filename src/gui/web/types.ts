@@ -15,6 +15,6 @@ export interface WorkRow {
   status?: 'NEW' | 'MERGED' | 'ABANDONED';
   /** Optional click-through URL (e.g. the CL on Gerrit). */
   url?: string;
-  /** Whether this row is something we own or are reviewing. */
-  role?: 'owner' | 'reviewer';
+  /** Whether this row is something we own, are reviewing, or have reviewed. */
+  role?: 'owner' | 'reviewer' | 'reviewed';
 }

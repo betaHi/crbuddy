@@ -115,7 +115,12 @@ const workViewTemplate = (): string => {
             <div class="work-title">My work</div>
             <div class="work-sub">things assigned to you · across CLs and bugs</div>
           </div>
-          <div class="work-meta">loading…</div>
+          <div class="work-emailbar">
+            <input id="workEmail" class="work-email-input" type="email" autocomplete="email"
+                   placeholder="you@chromium.org — your Gerrit email" />
+            <button id="workReload" class="work-reload-btn">Reload</button>
+          </div>
+          <div class="work-meta">enter your email and hit Reload</div>
 
           <div class="tabs">
             <div class="tab active" data-tab="cls">CLs</div>
