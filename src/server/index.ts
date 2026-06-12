@@ -14,8 +14,8 @@ import {
 import type { GerritChange } from './clients/gerrit.js';
 import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
 import { agentEventToFrame, collectMessageText } from './chat/events.js';
-import { chatRuntimeInfo, listModels } from './chat/runtime.js';
-import { clearBusy, getOrCreateSession, getTranscript, hydrateFromDisk, listSessions, markBusy, resetConversation, sessionStats } from './chat/session.js';
+import { chatRuntimeInfo, listModels, normalizeConversationId } from './chat/runtime.js';
+import { clearBusy, getReservedSession, getTranscript, hydrateFromDisk, listSessions, reserve, resetConversation, sessionStats } from './chat/session.js';
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -47,7 +47,8 @@ app.get('/api/health', (_req, res) => {
  */
 app.post('/api/chat', async (req, res) => {
   const prompt = String((req.body && req.body.prompt) ?? '').trim();
-  const conversationId = String((req.body && req.body.conversationId) ?? '') || `anon-${Date.now()}`;
+  const rawId = String((req.body && req.body.conversationId) ?? '') || `anon-${Date.now()}`;
+  const conversationId = normalizeConversationId(rawId);
   const model = req.body?.model ? String(req.body.model) : undefined;
   const effort = req.body?.effort ? String(req.body.effort) : undefined;
   if (!prompt) {
@@ -72,20 +73,19 @@ app.post('/api/chat', async (req, res) => {
   res.on('close', () => { if (!finished) { try { unsubscribe?.(); } catch {} } });
 
   try {
-    // Create (or fetch) the session first so the busy reservation applies to a
-    // session that's actually in the registry. Concurrent first-hits share one
-    // session (session.ts stores the creation Promise).
-    const session = await getOrCreateSession(conversationId, prompt, model, effort);
-    // One prompt per conversation at a time. A second concurrent POST on the
-    // same conversation is rejected rather than queued (frontend disables send
-    // while streaming, so this only guards races / multiple tabs).
-    if (!markBusy(conversationId)) {
+    // Reserve the conversation BEFORE touching any session state. reserve() is
+    // synchronous and atomic: a concurrent prompt on the same conversation is
+    // rejected here, before turns++/setModel can corrupt the in-flight turn.
+    if (!reserve(conversationId, prompt, model, effort)) {
       finished = true;
       send({ kind: 'error', message: 'conversation busy' });
       res.end();
       return;
     }
     reserved = true;
+    // Now open the reserved session (restores disk history; applies any pending
+    // model/effort change in place, memory preserved).
+    const session = await getReservedSession(conversationId);
     send({ kind: 'agent', name: 'crbuddy' });
 
     let sawDelta = false;
@@ -120,13 +120,13 @@ app.post('/api/chat', async (req, res) => {
 
 /** POST /api/chat/reset { conversationId } — start a fresh conversation. */
 app.post('/api/chat/reset', (req, res) => {
-  const id = String((req.body && req.body.conversationId) ?? '');
-  if (!id) return res.status(400).json({ error: 'missing conversationId' });
-  const existed = resetConversation(id);
+  const raw = String((req.body && req.body.conversationId) ?? '');
+  if (!raw) return res.status(400).json({ error: 'missing conversationId' });
+  const existed = resetConversation(normalizeConversationId(raw));
   res.json({ ok: true, existed });
 });
 
-/** GET /api/sessions — live chat conversations (in-memory; lost on restart). */
+/** GET /api/sessions — chat conversations (live + disk-resident). */
 app.get('/api/sessions', (_req, res) => {
   res.json({ sessions: listSessions() });
 });
@@ -144,9 +144,16 @@ app.get('/api/models', async (_req, res) => {
 
 /** GET /api/sessions/:id/messages — replay a conversation's transcript. */
 app.get('/api/sessions/:id/messages', async (req, res) => {
-  const t = await getTranscript(String(req.params.id));
-  if (t === null) return res.status(404).json({ error: 'conversation not found' });
-  res.json({ messages: t });
+  try {
+    const t = await getTranscript(normalizeConversationId(String(req.params.id)));
+    if (t === null) return res.status(404).json({ error: 'conversation not found' });
+    res.json({ messages: t });
+  } catch (err) {
+    // getTranscript now opens the on-disk session (disk I/O) — without this
+    // catch a failure would reject the async handler and hang the request
+    // (Express 4 has no async error middleware here).
+    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+  }
 });
 
 /**

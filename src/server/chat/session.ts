@@ -27,6 +27,8 @@ interface Entry {
   session: Promise<AgentSession> | null;
   modelId: string;
   effort?: string;
+  /** Set when reserve() recorded a model/effort change that the next getReservedSession must apply. */
+  pendingApply: boolean;
   title: string;
   createdAt: number;
   lastUsedAt: number;
@@ -38,7 +40,8 @@ interface Entry {
 const sessions = new Map<string, Entry>();
 
 const MAX_IDLE_MS = 6 * 60 * 60 * 1000; // 6h
-const MAX_SESSIONS = 200;
+const MAX_LIVE = 200; // cap on in-memory live AgentSessions
+const MAX_ENTRIES = 2000; // cap on total Map entries (live + disk-only metadata)
 
 /** Best-effort teardown of a live session entry. Disk data is left intact. */
 async function disposeEntry(entry: Entry): Promise<void> {
@@ -51,10 +54,27 @@ async function disposeEntry(entry: Entry): Promise<void> {
   }
 }
 
-/** Evict idle/excess LIVE sessions from memory. Their disk JSONL is kept. */
+/**
+ * Open a session for an entry if it isn't live yet, caching the creation
+ * Promise so concurrent callers share one. Critically, a *rejected* creation
+ * is cleared from the entry so a transient failure doesn't permanently brick
+ * the conversation (the next call retries).
+ */
+function ensureEntrySession(conversationId: string, entry: Entry): Promise<AgentSession> {
+  if (!entry.session) {
+    const p = createChatSession({ conversationId, modelId: entry.modelId, effort: entry.effort });
+    p.catch(() => {
+      if (entry.session === p) entry.session = null; // don't cache a rejected promise
+    });
+    entry.session = p;
+  }
+  return entry.session;
+}
+
+/** Evict idle/excess LIVE sessions from memory, then bound total Map size. */
 function evictStale(): void {
   const now = Date.now();
-  for (const [id, e] of sessions) {
+  for (const [, e] of sessions) {
     if (e.busy || !e.session) continue; // keep streaming + disk-only entries
     if (now - e.lastUsedAt > MAX_IDLE_MS) {
       void disposeEntry(e);
@@ -62,12 +82,22 @@ function evictStale(): void {
     }
   }
   const live = [...sessions.entries()].filter(([, e]) => e.session && !e.busy);
-  if (live.length > MAX_SESSIONS) {
+  if (live.length > MAX_LIVE) {
     live.sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
-    for (let i = 0; i < live.length - MAX_SESSIONS; i++) {
+    for (let i = 0; i < live.length - MAX_LIVE; i++) {
       const [, e] = live[i];
       void disposeEntry(e);
       e.session = null;
+    }
+  }
+  // Bound metadata growth: drop the oldest disk-only, non-busy entries. Their
+  // JSONL stays on disk and re-lists/re-opens on next touch, so nothing is lost.
+  if (sessions.size > MAX_ENTRIES) {
+    const droppable = [...sessions.entries()]
+      .filter(([, e]) => !e.session && !e.busy)
+      .sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
+    for (let i = 0; i < sessions.size - MAX_ENTRIES && i < droppable.length; i++) {
+      sessions.delete(droppable[i][0]);
     }
   }
 }
@@ -83,6 +113,7 @@ export async function hydrateFromDisk(): Promise<void> {
     sessions.set(p.id, {
       session: null,
       modelId: DEFAULT_MODEL_ID,
+      pendingApply: false,
       title: p.title,
       createdAt: p.createdAt,
       lastUsedAt: p.lastUsedAt,
@@ -93,60 +124,63 @@ export async function hydrateFromDisk(): Promise<void> {
 }
 
 /**
- * Get the AgentSession for a conversation, opening/creating it on first use.
- * `firstPrompt` titles a brand-new conversation. `model`/`effort`, when given
- * on an existing conversation, are applied in place (memory preserved).
+ * Atomically reserve a conversation for a streaming turn. SYNCHRONOUS and the
+ * ONLY place that sets `busy` or mutates per-turn state — so a concurrent
+ * request on the same conversation is rejected *before* any mutation, never
+ * corrupting an in-flight turn. Returns false if already busy (→ caller 409s).
+ *
+ * Creates the entry on first use; records a model/effort change for the next
+ * getReservedSession to apply (it does NOT touch the live session here).
  */
-export async function getOrCreateSession(
+export function reserve(
   conversationId: string,
   firstPrompt?: string,
   model?: string,
   effort?: string,
-): Promise<AgentSession> {
+): boolean {
   evictStale();
   const existing = sessions.get(conversationId);
   if (existing) {
+    if (existing.busy) return false; // concurrent prompt in flight
+    existing.busy = true;
     existing.lastUsedAt = Date.now();
     existing.turns += 1;
     const modelChanged = !!model && model !== existing.modelId;
     const effortChanged = effort !== existing.effort;
     if (model) existing.modelId = model;
     existing.effort = effort;
-    // Open the on-disk session lazily if it isn't live yet (restores history).
-    if (!existing.session) {
-      existing.session = createChatSession({ conversationId, modelId: existing.modelId, effort });
-    }
-    const session = await existing.session;
-    if (modelChanged || effortChanged) {
-      await applySessionModelEffort(session, modelChanged ? model : undefined, effort);
-    }
-    return session;
+    if (modelChanged || effortChanged) existing.pendingApply = true;
+    return true;
   }
-  const modelId = model || DEFAULT_MODEL_ID;
-  const sessionPromise = createChatSession({ conversationId, modelId, effort });
   sessions.set(conversationId, {
-    session: sessionPromise,
-    modelId,
+    session: null,
+    modelId: model || DEFAULT_MODEL_ID,
     effort,
+    pendingApply: false, // brand-new session is created with these values
     title: titleFrom(firstPrompt),
     createdAt: Date.now(),
     lastUsedAt: Date.now(),
     turns: 1,
-    busy: false,
+    busy: true,
   });
-  return sessionPromise;
+  return true;
 }
 
 /**
- * Reserve a conversation for streaming. Returns false if it's already busy
- * (a concurrent prompt is in flight) — the caller should reject with 409.
+ * Get the AgentSession for an already-reserved conversation, opening it (and
+ * restoring disk history) on first use and applying any pending model/effort
+ * change in place (memory preserved via setModel). Call only after reserve()
+ * returned true; release with clearBusy() when the turn finishes.
  */
-export function markBusy(conversationId: string): boolean {
-  const e = sessions.get(conversationId);
-  if (!e) return true; // not created yet — getOrCreateSession will make it
-  if (e.busy) return false;
-  e.busy = true;
-  return true;
+export async function getReservedSession(conversationId: string): Promise<AgentSession> {
+  const entry = sessions.get(conversationId);
+  if (!entry) throw new Error(`getReservedSession: ${conversationId} not reserved`);
+  const session = await ensureEntrySession(conversationId, entry);
+  if (entry.pendingApply) {
+    entry.pendingApply = false;
+    await applySessionModelEffort(session, entry.modelId, entry.effort);
+  }
+  return session;
 }
 
 /** Release a conversation after streaming finishes. */
@@ -209,10 +243,7 @@ export interface TranscriptMessage {
 export async function getTranscript(conversationId: string): Promise<TranscriptMessage[] | null> {
   const entry = sessions.get(conversationId);
   if (!entry) return null;
-  if (!entry.session) {
-    entry.session = createChatSession({ conversationId, modelId: entry.modelId, effort: entry.effort });
-  }
-  const session = await entry.session;
+  const session = await ensureEntrySession(conversationId, entry);
   const out: TranscriptMessage[] = [];
   for (const m of session.messages as any[]) {
     const role = m?.role;

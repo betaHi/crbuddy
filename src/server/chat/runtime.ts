@@ -109,10 +109,20 @@ function buildSessionModel(id: string): Model<'openai-completions'> {
   return { ...buildModel(id), provider: BRIDGE_PROVIDER } as Model<'openai-completions'>;
 }
 
-/** pi session ids allow [A-Za-z0-9._-], alphanumeric ends. Coerce our id to fit. */
-function toSessionId(conversationId: string): string {
+/**
+ * Coerce a client conversationId into a form valid as both a pi session id and
+ * our registry key (pi allows [A-Za-z0-9._-], alphanumeric ends). Exported so
+ * routes can normalize ONCE at the boundary — that keeps the in-memory Map key
+ * and the on-disk session id identical, and makes this idempotent.
+ */
+export function normalizeConversationId(conversationId: string): string {
   const cleaned = conversationId.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[-._]+|[-._]+$/g, '');
   return cleaned || `conv-${conversationId.length}`;
+}
+
+/** pi session ids allow [A-Za-z0-9._-], alphanumeric ends. Coerce our id to fit. */
+function toSessionId(conversationId: string): string {
+  return normalizeConversationId(conversationId);
 }
 
 export interface CreateChatSessionOptions {
@@ -198,7 +208,12 @@ export async function listPersistedSessions(): Promise<PersistedSession[]> {
 /**
  * Switch an existing session's model and/or effort in place. `setModel` saves
  * to the session, so multi-turn memory is preserved across the switch.
- * `setThinkingLevel` is synchronous. Both are no-ops when the value is absent.
+ *
+ * Effort semantics: only touched when a non-empty `effort` string is given.
+ * A real level (minimal..xhigh) is applied as-is; an explicit "none"/"off"
+ * floors to "minimal" (pi's setThinkingLevel can't take "off"), so a user
+ * who dials effort down actually gets less thinking instead of it sticking at
+ * the previous higher level. Omitting `effort` leaves the level untouched.
  */
 export async function applySessionModelEffort(
   session: AgentSession,
@@ -206,8 +221,7 @@ export async function applySessionModelEffort(
   effort?: string,
 ): Promise<void> {
   if (modelId) await session.setModel(buildSessionModel(modelId));
-  const level = effortToThinking(effort);
-  if (level) session.setThinkingLevel(level);
+  if (effort) session.setThinkingLevel(effortToThinking(effort) ?? 'minimal');
 }
 
 /** Diagnostics for /api/health. */
