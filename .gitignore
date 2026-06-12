@@ -7,3 +7,5 @@ dist/
 .env.*.local
 ~/.crbuddy/
 .crbuddy-local/
+# Local chat session store (conversation JSONL — never commit; contains chat content)
+.crbuddy/

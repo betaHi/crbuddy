@@ -5,16 +5,26 @@
  * session across prompts is what gives us memory: the session keeps its own
  * transcript, so turn N sees turns 1..N-1 for free.
  *
- * v0.2: in-memory Map of AgentSessions. Sessions are lost on server restart;
- * disk persistence (SessionManager on disk) lands in Stage 3.
+ * v0.3: sessions are persisted to disk (SessionManager under the agent dir), so
+ * conversations survive a server restart. The in-memory Map holds live sessions
+ * plus lightweight metadata; conversations that exist only on disk (e.g. right
+ * after a restart) are listed lazily and opened on first use.
  */
 
-import { applySessionModelEffort, createChatSession, DEFAULT_MODEL_ID } from './runtime.js';
+import {
+  applySessionModelEffort,
+  createChatSession,
+  DEFAULT_MODEL_ID,
+  listPersistedSessions,
+} from './runtime.js';
 import type { AgentSession } from '@earendil-works/pi-coding-agent';
 
 interface Entry {
-  /** Stored as the creation Promise so two concurrent first-hits don't build two sessions. */
-  session: Promise<AgentSession>;
+  /**
+   * The live session (as a creation Promise so concurrent first-hits share one).
+   * Null when the conversation is known only from disk and not yet opened.
+   */
+  session: Promise<AgentSession> | null;
   modelId: string;
   effort?: string;
   title: string;
@@ -30,42 +40,62 @@ const sessions = new Map<string, Entry>();
 const MAX_IDLE_MS = 6 * 60 * 60 * 1000; // 6h
 const MAX_SESSIONS = 200;
 
-/** Best-effort teardown of a session entry (awaits the session, then disposes). */
+/** Best-effort teardown of a live session entry. Disk data is left intact. */
 async function disposeEntry(entry: Entry): Promise<void> {
+  if (!entry.session) return;
   try {
     const s = await entry.session;
     s.dispose();
   } catch {
-    /* session never resolved or already gone — nothing to clean up */
+    /* never resolved or already gone */
   }
 }
 
+/** Evict idle/excess LIVE sessions from memory. Their disk JSONL is kept. */
 function evictStale(): void {
   const now = Date.now();
   for (const [id, e] of sessions) {
-    if (e.busy) continue; // never evict a streaming conversation
+    if (e.busy || !e.session) continue; // keep streaming + disk-only entries
     if (now - e.lastUsedAt > MAX_IDLE_MS) {
-      sessions.delete(id);
       void disposeEntry(e);
+      e.session = null; // demote to disk-only; metadata stays listable
     }
   }
-  if (sessions.size > MAX_SESSIONS) {
-    const oldest = [...sessions.entries()]
-      .filter(([, e]) => !e.busy)
-      .sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
-    const over = sessions.size - MAX_SESSIONS;
-    for (let i = 0; i < over && i < oldest.length; i++) {
-      const [id, e] = oldest[i];
-      sessions.delete(id);
+  const live = [...sessions.entries()].filter(([, e]) => e.session && !e.busy);
+  if (live.length > MAX_SESSIONS) {
+    live.sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
+    for (let i = 0; i < live.length - MAX_SESSIONS; i++) {
+      const [, e] = live[i];
       void disposeEntry(e);
+      e.session = null;
     }
+  }
+}
+
+/** Load disk-resident conversations into the registry as disk-only entries (once, on boot). */
+let hydrated = false;
+export async function hydrateFromDisk(): Promise<void> {
+  if (hydrated) return;
+  hydrated = true;
+  const persisted = await listPersistedSessions();
+  for (const p of persisted) {
+    if (sessions.has(p.id)) continue;
+    sessions.set(p.id, {
+      session: null,
+      modelId: DEFAULT_MODEL_ID,
+      title: p.title,
+      createdAt: p.createdAt,
+      lastUsedAt: p.lastUsedAt,
+      turns: p.messageCount,
+      busy: false,
+    });
   }
 }
 
 /**
- * Get the AgentSession for a conversation, creating it on first use.
- * `firstPrompt` titles a new conversation. `model`/`effort`, when given on an
- * existing conversation, are applied in place (memory preserved via setModel).
+ * Get the AgentSession for a conversation, opening/creating it on first use.
+ * `firstPrompt` titles a brand-new conversation. `model`/`effort`, when given
+ * on an existing conversation, are applied in place (memory preserved).
  */
 export async function getOrCreateSession(
   conversationId: string,
@@ -81,7 +111,11 @@ export async function getOrCreateSession(
     const modelChanged = !!model && model !== existing.modelId;
     const effortChanged = effort !== existing.effort;
     if (model) existing.modelId = model;
-    existing.effort = effort; // may clear it
+    existing.effort = effort;
+    // Open the on-disk session lazily if it isn't live yet (restores history).
+    if (!existing.session) {
+      existing.session = createChatSession({ conversationId, modelId: existing.modelId, effort });
+    }
     const session = await existing.session;
     if (modelChanged || effortChanged) {
       await applySessionModelEffort(session, modelChanged ? model : undefined, effort);
@@ -89,8 +123,7 @@ export async function getOrCreateSession(
     return session;
   }
   const modelId = model || DEFAULT_MODEL_ID;
-  // Store the creation Promise synchronously so a concurrent first-hit reuses it.
-  const sessionPromise = createChatSession({ modelId, effort });
+  const sessionPromise = createChatSession({ conversationId, modelId, effort });
   sessions.set(conversationId, {
     session: sessionPromise,
     modelId,
@@ -107,11 +140,10 @@ export async function getOrCreateSession(
 /**
  * Reserve a conversation for streaming. Returns false if it's already busy
  * (a concurrent prompt is in flight) — the caller should reject with 409.
- * Synchronous test-and-set so there's no await gap to race through.
  */
 export function markBusy(conversationId: string): boolean {
   const e = sessions.get(conversationId);
-  if (!e) return true; // not created yet — getOrCreateSession will make it; can't be busy
+  if (!e) return true; // not created yet — getOrCreateSession will make it
   if (e.busy) return false;
   e.busy = true;
   return true;
@@ -129,7 +161,7 @@ function titleFrom(prompt?: string): string {
   return t.length > 60 ? t.slice(0, 59) + '…' : t;
 }
 
-/** Drop a conversation (e.g. "new chat"). */
+/** Drop a conversation from memory (e.g. "new chat"). Disk data is left as-is. */
 export function resetConversation(conversationId: string): boolean {
   const e = sessions.get(conversationId);
   if (!e) return false;
@@ -146,7 +178,7 @@ export interface SessionSummary {
   lastUsedAt: number;
 }
 
-/** All live conversations, most-recently-used first. */
+/** All known conversations (live + disk-only), most-recently-used first. */
 export function listSessions(): SessionSummary[] {
   return [...sessions.entries()]
     .map(([id, e]) => ({
@@ -171,11 +203,15 @@ export interface TranscriptMessage {
 
 /**
  * Replay a conversation's visible transcript (user + assistant turns).
- * Returns null if the conversation isn't in memory (e.g. after a restart).
+ * Opens the on-disk session if needed. Returns null if the conversation is
+ * unknown (not in memory and not on disk).
  */
 export async function getTranscript(conversationId: string): Promise<TranscriptMessage[] | null> {
   const entry = sessions.get(conversationId);
   if (!entry) return null;
+  if (!entry.session) {
+    entry.session = createChatSession({ conversationId, modelId: entry.modelId, effort: entry.effort });
+  }
   const session = await entry.session;
   const out: TranscriptMessage[] = [];
   for (const m of session.messages as any[]) {

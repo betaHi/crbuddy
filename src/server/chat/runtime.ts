@@ -80,9 +80,9 @@ function buildModel(id: string): Model<'openai-completions'> {
 }
 
 // ───────────────────────────────────────────────────────────────────────────
-// createAgentSession path (Stage 1 — runs in parallel with the legacy Agent
-// path above; not yet wired into /api/chat). This is the foundation for
-// skills / extensions / persistence the workspace will grow into.
+// AgentSession path — the live chat brain. One process-wide auth + registry;
+// one AgentSession per conversation, persisted to disk (Stage 3) so chat
+// survives a server restart. Foundation for skills/extensions (Stage 4).
 // ───────────────────────────────────────────────────────────────────────────
 
 /** One process-wide auth holder (dummy key) + registry with the bridge provider. */
@@ -94,6 +94,12 @@ modelRegistry.registerProvider(BRIDGE_PROVIDER, {
   apiKey: API_KEY,
 });
 
+/** Where sessions + (later) skills live. Relative by default — no home/abs path in code. */
+const AGENT_DIR = process.env.CRBUDDY_AGENT_DIR ?? '.crbuddy/agent';
+const SESSION_DIR = process.env.CRBUDDY_SESSION_DIR ?? `${AGENT_DIR}/sessions`;
+/** cwd recorded in each session header / used to scope the session dir. */
+const SESSION_CWD = process.cwd();
+
 /**
  * Same as buildModel, but tagged with our registered provider so the registry
  * resolves its baseUrl/apiKey and auth check passes.
@@ -102,21 +108,44 @@ function buildSessionModel(id: string): Model<'openai-completions'> {
   return { ...buildModel(id), provider: BRIDGE_PROVIDER } as Model<'openai-completions'>;
 }
 
+/** pi session ids allow [A-Za-z0-9._-], alphanumeric ends. Coerce our id to fit. */
+function toSessionId(conversationId: string): string {
+  const cleaned = conversationId.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[-._]+|[-._]+$/g, '');
+  return cleaned || `conv-${conversationId.length}`;
+}
+
 export interface CreateChatSessionOptions {
+  /** Stable conversation id — doubles as the on-disk pi session id (sanitized). */
+  conversationId: string;
   modelId: string;
   effort?: string;
   systemPrompt?: string;
 }
 
 /**
+ * Open (or create) the on-disk SessionManager for a conversation. Reusing the
+ * same pi session id across restarts is what makes chat durable: if a JSONL
+ * file already exists for this id we open it (history restored by
+ * createAgentSession); otherwise we create a fresh one keyed by that id.
+ */
+async function openSessionManager(conversationId: string): Promise<SessionManager> {
+  const id = toSessionId(conversationId);
+  const existing = await SessionManager.list(SESSION_CWD, SESSION_DIR).catch(() => []);
+  const match = existing.find((s) => s.id === id);
+  if (match) return SessionManager.open(match.path, SESSION_DIR);
+  return SessionManager.create(SESSION_CWD, SESSION_DIR, { id });
+}
+
+/**
  * Construct an AgentSession aimed at the bridge. Tools are off by default
  * (`noTools: 'builtin'` + a resource loader with skills/extensions disabled),
  * so this is a pure conversational agent until Stage 4 opts specific tools in.
+ * The session is disk-backed, so prior turns are restored after a restart.
  */
 export async function createChatSession(opts: CreateChatSessionOptions): Promise<AgentSession> {
   const loader = new DefaultResourceLoader({
-    cwd: process.cwd(),
-    agentDir: process.env.CRBUDDY_AGENT_DIR ?? '.crbuddy/agent',
+    cwd: SESSION_CWD,
+    agentDir: AGENT_DIR,
     systemPrompt: opts.systemPrompt ?? CRBUDDY_SYSTEM_PROMPT,
     noSkills: true,
     noExtensions: true,
@@ -126,13 +155,14 @@ export async function createChatSession(opts: CreateChatSessionOptions): Promise
   });
   await loader.reload();
 
+  const sessionManager = await openSessionManager(opts.conversationId);
   const { session, modelFallbackMessage } = await createAgentSession({
     authStorage,
     modelRegistry,
     model: buildSessionModel(opts.modelId),
     thinkingLevel: effortToThinking(opts.effort),
     noTools: 'builtin', // disable read/bash/edit/write — web-facing, no fs access
-    sessionManager: SessionManager.inMemory(), // matches today's lost-on-restart behavior
+    sessionManager, // disk-backed: history restored on restart
     resourceLoader: loader,
   });
   if (modelFallbackMessage) {
@@ -140,6 +170,27 @@ export async function createChatSession(opts: CreateChatSessionOptions): Promise
     console.warn('[crbuddy] model fallback:', modelFallbackMessage);
   }
   return session;
+}
+
+/** Summary of a persisted conversation, for rehydrating the registry on boot. */
+export interface PersistedSession {
+  id: string;
+  title: string;
+  messageCount: number;
+  createdAt: number;
+  lastUsedAt: number;
+}
+
+/** List conversations already on disk so the registry can show them after a restart. */
+export async function listPersistedSessions(): Promise<PersistedSession[]> {
+  const infos = await SessionManager.list(SESSION_CWD, SESSION_DIR).catch(() => []);
+  return infos.map((s) => ({
+    id: s.id,
+    title: (s.name || s.firstMessage || 'New conversation').slice(0, 60),
+    messageCount: s.messageCount,
+    createdAt: s.created.getTime(),
+    lastUsedAt: s.modified.getTime(),
+  }));
 }
 
 /**

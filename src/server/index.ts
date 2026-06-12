@@ -15,7 +15,7 @@ import type { GerritChange } from './clients/gerrit.js';
 import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
 import { agentEventToFrame, collectMessageText } from './chat/events.js';
 import { chatRuntimeInfo, listModels } from './chat/runtime.js';
-import { clearBusy, getOrCreateSession, getTranscript, listSessions, markBusy, resetConversation, sessionStats } from './chat/session.js';
+import { clearBusy, getOrCreateSession, getTranscript, hydrateFromDisk, listSessions, markBusy, resetConversation, sessionStats } from './chat/session.js';
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -383,4 +383,10 @@ function relativeAge(iso: string): string {
 app.listen(PORT, () => {
   // eslint-disable-next-line no-console
   console.log(`[crbuddy api] listening on http://localhost:${PORT}  (email=${DEFAULT_EMAIL || 'unset'})`);
+  // Load disk-resident conversations so they show up in the sidebar after a
+  // restart. Lazy: each is only re-opened (history restored) on first use.
+  void hydrateFromDisk().catch((err) => {
+    // eslint-disable-next-line no-console
+    console.warn('[crbuddy api] session hydrate failed:', err);
+  });
 });
