@@ -777,9 +777,6 @@ async function sendPrompt(text: string): Promise<void> {
 
   try {
     const { streamChat } = await import('./backend.js');
-    // pi's message_end re-emits the user's own prompt as the first delta;
-    // skip exactly one delta if it matches what we just sent.
-    let pendingEcho = text.trim();
     for await (const ev of streamChat(text, conversationId(), chatOpts())) {
       switch (ev.kind) {
         case 'agent':
@@ -790,11 +787,6 @@ async function sendPrompt(text: string): Promise<void> {
         case 'tool_end':
           break;
         case 'delta':
-          if (pendingEcho && ev.text.trim() === pendingEcho) {
-            pendingEcho = '';
-            break;
-          }
-          pendingEcho = '';
           writer(ev.text);
           break;
         case 'error': {

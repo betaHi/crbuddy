@@ -27,6 +27,7 @@ import type { AgentSession } from '@earendil-works/pi-coding-agent';
 
 import { CRBUDDY_SYSTEM_PROMPT } from './prompt.js';
 import { installSseFix } from './sse-fix.js';
+import { CRBUDDY_TOOLS } from './tools.js';
 
 // The bridge sends empty `data:` keepalive frames that crash the OpenAI SDK's
 // SSE parser (seen with gpt-5.5). Patch global fetch before any model client
@@ -162,6 +163,7 @@ export async function createChatSession(opts: CreateChatSessionOptions): Promise
     model: buildSessionModel(opts.modelId),
     thinkingLevel: effortToThinking(opts.effort),
     noTools: 'builtin', // disable read/bash/edit/write — web-facing, no fs access
+    customTools: CRBUDDY_TOOLS, // safe, read-only domain helpers (e.g. gerrit_get_cl)
     sessionManager, // disk-backed: history restored on restart
     resourceLoader: loader,
   });
