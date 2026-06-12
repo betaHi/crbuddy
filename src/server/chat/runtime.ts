@@ -22,6 +22,12 @@ import type { Model, ThinkingLevel } from '@earendil-works/pi-ai';
 import { convertToLlm } from '@earendil-works/pi-coding-agent';
 
 import { CRBUDDY_SYSTEM_PROMPT } from './prompt.js';
+import { installSseFix } from './sse-fix.js';
+
+// The bridge sends empty `data:` keepalive frames that crash the OpenAI SDK's
+// SSE parser (seen with gpt-5.5). Patch global fetch before any model client
+// is built. Safe + idempotent; no-op for non-SSE responses.
+installSseFix();
 
 const BRIDGE_BASE = (process.env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com').replace(/\/+$/, '');
 const API_KEY = process.env.ANTHROPIC_AUTH_TOKEN ?? process.env.ANTHROPIC_API_KEY ?? 'dummy';
