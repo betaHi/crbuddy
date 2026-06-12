@@ -19,7 +19,15 @@
 import { Agent } from '@earendil-works/pi-agent-core';
 import { streamSimple } from '@earendil-works/pi-ai';
 import type { Model, ThinkingLevel } from '@earendil-works/pi-ai';
-import { convertToLlm } from '@earendil-works/pi-coding-agent';
+import {
+  AuthStorage,
+  DefaultResourceLoader,
+  ModelRegistry,
+  SessionManager,
+  convertToLlm,
+  createAgentSession,
+} from '@earendil-works/pi-coding-agent';
+import type { AgentSession } from '@earendil-works/pi-coding-agent';
 
 import { CRBUDDY_SYSTEM_PROMPT } from './prompt.js';
 import { installSseFix } from './sse-fix.js';
@@ -31,6 +39,15 @@ installSseFix();
 
 const BRIDGE_BASE = (process.env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com').replace(/\/+$/, '');
 const API_KEY = process.env.ANTHROPIC_AUTH_TOKEN ?? process.env.ANTHROPIC_API_KEY ?? 'dummy';
+
+/**
+ * Provider name under which we register the local bridge. A model's `provider`
+ * field MUST equal this so the registry resolves baseUrl + apiKey for it and
+ * `hasConfiguredAuth()` passes (otherwise createAgentSession/setModel throws
+ * "no auth configured"). See model-registry: hasConfiguredAuth reads
+ * providerRequestConfigs.get(model.provider).apiKey.
+ */
+const BRIDGE_PROVIDER = 'crbuddy-bridge';
 
 /** Default model id when the client doesn't specify one. */
 export const DEFAULT_MODEL_ID = process.env.CRBUDDY_MODEL ?? 'claude-opus-4.7';
@@ -64,6 +81,69 @@ function buildModel(id: string): Model<'openai-completions'> {
     contextWindow: 200000,
     maxTokens: 16000,
   } as unknown as Model<'openai-completions'>;
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// createAgentSession path (Stage 1 — runs in parallel with the legacy Agent
+// path above; not yet wired into /api/chat). This is the foundation for
+// skills / extensions / persistence the workspace will grow into.
+// ───────────────────────────────────────────────────────────────────────────
+
+/** One process-wide auth holder (dummy key) + registry with the bridge provider. */
+const authStorage = AuthStorage.inMemory();
+const modelRegistry = ModelRegistry.inMemory(authStorage);
+modelRegistry.registerProvider(BRIDGE_PROVIDER, {
+  api: 'openai-completions',
+  baseUrl: BRIDGE_BASE + '/v1',
+  apiKey: API_KEY,
+});
+
+/**
+ * Same as buildModel, but tagged with our registered provider so the registry
+ * resolves its baseUrl/apiKey and auth check passes.
+ */
+function buildSessionModel(id: string): Model<'openai-completions'> {
+  return { ...buildModel(id), provider: BRIDGE_PROVIDER } as Model<'openai-completions'>;
+}
+
+export interface CreateChatSessionOptions {
+  modelId: string;
+  effort?: string;
+  systemPrompt?: string;
+}
+
+/**
+ * Construct an AgentSession aimed at the bridge. Tools are off by default
+ * (`noTools: 'builtin'` + a resource loader with skills/extensions disabled),
+ * so this is a pure conversational agent until Stage 4 opts specific tools in.
+ */
+export async function createChatSession(opts: CreateChatSessionOptions): Promise<AgentSession> {
+  const loader = new DefaultResourceLoader({
+    cwd: process.cwd(),
+    agentDir: process.env.CRBUDDY_AGENT_DIR ?? '.crbuddy/agent',
+    systemPrompt: opts.systemPrompt ?? CRBUDDY_SYSTEM_PROMPT,
+    noSkills: true,
+    noExtensions: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    noContextFiles: true,
+  });
+  await loader.reload();
+
+  const { session, modelFallbackMessage } = await createAgentSession({
+    authStorage,
+    modelRegistry,
+    model: buildSessionModel(opts.modelId),
+    thinkingLevel: effortToThinking(opts.effort),
+    noTools: 'builtin', // disable read/bash/edit/write — web-facing, no fs access
+    sessionManager: SessionManager.inMemory(), // matches today's lost-on-restart behavior
+    resourceLoader: loader,
+  });
+  if (modelFallbackMessage) {
+    // eslint-disable-next-line no-console
+    console.warn('[crbuddy] model fallback:', modelFallbackMessage);
+  }
+  return session;
 }
 
 /** Mutable per-conversation runtime config the Agent's streamFn reads live. */
