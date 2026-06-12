@@ -1,8 +1,8 @@
 /**
  * Chat assembly layer.
  *
- * Wires pi-agent-core's `Agent` to the LLM transport (pi-ai's `streamSimple`).
- * Everything about *how our agent talks to a model* lives here:
+ * Builds pi AgentSessions aimed at the LLM transport. Everything about *how our
+ * agent talks to a model* lives here:
  *   - which model + base URL (the local bridge, or real Anthropic)
  *   - the reasoning effort
  *   - the API key
@@ -11,20 +11,16 @@
  * the bridge's `/v1/chat/completions`. That one path covers every family the
  * bridge exposes (Claude / GPT-5 / Gemini), so model choice is just an id.
  *
- * Model + effort are *per-conversation* and *mutable*: each Agent carries a
- * config holder that `streamFn` reads lazily, so switching the model takes
- * effect on the next message without rebuilding the Agent (memory is kept).
+ * Model + effort are *per-conversation* and switchable in place via
+ * `applySessionModelEffort` (setModel saves to the session, so memory is kept).
  */
 
-import { Agent } from '@earendil-works/pi-agent-core';
-import { streamSimple } from '@earendil-works/pi-ai';
 import type { Model, ThinkingLevel } from '@earendil-works/pi-ai';
 import {
   AuthStorage,
   DefaultResourceLoader,
   ModelRegistry,
   SessionManager,
-  convertToLlm,
   createAgentSession,
 } from '@earendil-works/pi-coding-agent';
 import type { AgentSession } from '@earendil-works/pi-coding-agent';
@@ -146,35 +142,19 @@ export async function createChatSession(opts: CreateChatSessionOptions): Promise
   return session;
 }
 
-/** Mutable per-conversation runtime config the Agent's streamFn reads live. */
-export interface ChatConfig {
-  modelId: string;
-  effort?: string;
-}
-
-export interface CreateAgentOptions {
-  systemPrompt?: string;
-  config: ChatConfig;
-}
-
 /**
- * Construct a fresh pi-agent-core Agent. The returned `config` object is the
- * live handle — mutate `config.modelId` / `config.effort` and the next prompt
- * uses them (no rebuild, memory preserved).
+ * Switch an existing session's model and/or effort in place. `setModel` saves
+ * to the session, so multi-turn memory is preserved across the switch.
+ * `setThinkingLevel` is synchronous. Both are no-ops when the value is absent.
  */
-export function createChatAgent(opts: CreateAgentOptions): Agent {
-  const config = opts.config;
-  return new Agent({
-    convertToLlm,
-    streamFn: (_m, ctx, options) =>
-      streamSimple(buildModel(config.modelId), ctx, {
-        ...options,
-        apiKey: API_KEY,
-        reasoning: effortToThinking(config.effort),
-      }),
-    getApiKey: () => API_KEY,
-    initialState: { systemPrompt: opts.systemPrompt ?? CRBUDDY_SYSTEM_PROMPT },
-  });
+export async function applySessionModelEffort(
+  session: AgentSession,
+  modelId?: string,
+  effort?: string,
+): Promise<void> {
+  if (modelId) await session.setModel(buildSessionModel(modelId));
+  const level = effortToThinking(effort);
+  if (level) session.setThinkingLevel(level);
 }
 
 /** Diagnostics for /api/health. */

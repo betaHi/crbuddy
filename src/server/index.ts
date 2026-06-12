@@ -15,7 +15,7 @@ import type { GerritChange } from './clients/gerrit.js';
 import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
 import { agentEventToFrame, collectMessageText } from './chat/events.js';
 import { chatRuntimeInfo, listModels } from './chat/runtime.js';
-import { getOrCreateAgent, getTranscript, listSessions, resetConversation, sessionStats } from './chat/session.js';
+import { clearBusy, getOrCreateSession, getTranscript, listSessions, markBusy, resetConversation, sessionStats } from './chat/session.js';
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -64,6 +64,7 @@ app.post('/api/chat', async (req, res) => {
 
   let unsubscribe: (() => void) | null = null;
   let finished = false;
+  let reserved = false;
   // Tear down only if the *response* closes before we finish normally
   // (i.e. the client actually went away mid-stream). Listening on `req`
   // 'close' is wrong: for a buffered POST it fires once the request body
@@ -71,23 +72,38 @@ app.post('/api/chat', async (req, res) => {
   res.on('close', () => { if (!finished) { try { unsubscribe?.(); } catch {} } });
 
   try {
-    const agent = getOrCreateAgent(conversationId, prompt, model, effort);
+    // Create (or fetch) the session first so the busy reservation applies to a
+    // session that's actually in the registry. Concurrent first-hits share one
+    // session (session.ts stores the creation Promise).
+    const session = await getOrCreateSession(conversationId, prompt, model, effort);
+    // One prompt per conversation at a time. A second concurrent POST on the
+    // same conversation is rejected rather than queued (frontend disables send
+    // while streaming, so this only guards races / multiple tabs).
+    if (!markBusy(conversationId)) {
+      finished = true;
+      send({ kind: 'error', message: 'conversation busy' });
+      res.end();
+      return;
+    }
+    reserved = true;
     send({ kind: 'agent', name: 'crbuddy' });
 
     let sawDelta = false;
-    unsubscribe = agent.subscribe((event: any) => {
+    unsubscribe = session.subscribe((event: any) => {
       const frame = agentEventToFrame(event);
       if (frame) {
         if (frame.kind === 'delta') sawDelta = true;
         send(frame);
-      } else if (event?.type === 'message_end' && event.message && !sawDelta) {
+      } else if (event?.type === 'message_end' && event.message?.role === 'assistant' && !sawDelta) {
         // Provider returned in one shot instead of streaming — emit final text.
+        // Guard on role: AgentSession also emits message_end for the user turn,
+        // which must never be echoed back as assistant output.
         const text = collectMessageText(event.message);
         if (text) send({ kind: 'delta', text });
       }
     });
 
-    await agent.prompt(prompt);
+    await session.prompt(prompt);
     finished = true;
     try { unsubscribe?.(); } catch {}
     send({ kind: 'done' });
@@ -97,6 +113,8 @@ app.post('/api/chat', async (req, res) => {
     try { unsubscribe?.(); } catch {}
     send({ kind: 'error', message: String(err instanceof Error ? err.message : err) });
     res.end();
+  } finally {
+    if (reserved) clearBusy(conversationId);
   }
 });
 
@@ -125,8 +143,8 @@ app.get('/api/models', async (_req, res) => {
 });
 
 /** GET /api/sessions/:id/messages — replay a conversation's transcript. */
-app.get('/api/sessions/:id/messages', (req, res) => {
-  const t = getTranscript(String(req.params.id));
+app.get('/api/sessions/:id/messages', async (req, res) => {
+  const t = await getTranscript(String(req.params.id));
   if (t === null) return res.status(404).json({ error: 'conversation not found' });
   res.json({ messages: t });
 });
