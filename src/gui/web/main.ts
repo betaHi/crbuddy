@@ -5,14 +5,6 @@ import { $, $$, escapeHtml } from './dom.js';
 import { shellTemplate } from './templates.js';
 import type { ViewKey, WorkRow } from './types.js';
 
-const VIEW_TITLES: Record<ViewKey, string> = {
-  home: 'Home',
-  work: 'My work',
-  agents: 'Agents',
-  sessions: 'Sessions',
-  tools: 'Tools',
-};
-
 function mount(): void {
   const app = $('#app');
   app.innerHTML = shellTemplate();
@@ -589,12 +581,10 @@ let _activate: (v: ViewKey) => void = () => {};
 function wireNav(): void {
   const items = $$('.nav-item[data-view]');
   const views = $$<HTMLElement>('.view[data-view]');
-  const crumb = $('.crumb');
 
   const activate = (v: ViewKey) => {
     items.forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset.view === v));
     views.forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset.view === v));
-    crumb.innerHTML = `<b>${VIEW_TITLES[v]}</b>`;
     if (location.hash !== `#${v}`) history.replaceState(null, '', `#${v}`);
     // Per-view hooks: re-fetch when the view becomes active.
     if (v === 'work') void refreshWorkView();
