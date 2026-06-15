@@ -15,6 +15,7 @@ import type { GerritChange } from './clients/gerrit.js';
 import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
 import { agentEventToFrame, collectMessageText } from './chat/events.js';
 import { chatRuntimeInfo, listModels, normalizeConversationId } from './chat/runtime.js';
+import { describeTools } from './chat/tools.js';
 import { clearBusy, getReservedSession, getTranscript, hydrateFromDisk, listSessions, reserve, resetConversation, sessionStats } from './chat/session.js';
 
 const app = express();
@@ -140,6 +141,11 @@ app.get('/api/models', async (_req, res) => {
     // Bridge unreachable / real Anthropic (no /v1/models): degrade gracefully.
     res.json({ models: [], default: chatRuntimeInfo().defaultModel, error: String(err) });
   }
+});
+
+/** GET /api/tools — the custom tools crbuddy can call (for the Tools view). */
+app.get('/api/tools', (_req, res) => {
+  res.json({ tools: describeTools() });
 });
 
 /** GET /api/sessions/:id/messages — replay a conversation's transcript. */

@@ -17,6 +17,7 @@ export const shellTemplate = (): string => `
     ${workViewTemplate()}
     ${agentsViewTemplate()}
     ${sessionsViewTemplate()}
+    ${toolsViewTemplate()}
   </main>
 `;
 
@@ -52,6 +53,7 @@ const sidebarTemplate = (): string => `
 
     <div class="nav-group">
       <div class="nav-label">Workspace</div>
+      <div class="nav-item" data-view="tools"><span class="nav-icon">⚒</span> Tools</div>
       <div class="nav-item" data-view="agents"><span class="nav-icon">◆</span> Agents</div>
       <div class="nav-item"><span class="nav-icon">⊙</span> Memory</div>
       <div class="nav-item"><span class="nav-icon">⚙</span> Settings</div>
@@ -170,6 +172,24 @@ const sessionsViewTemplate = (): string => `
         </div>
         <div class="work-meta sessions-meta">loading…</div>
         <div class="sessions-list"></div>
+      </div>
+    </div>
+  </div>
+`;
+
+// ─── tools view ─────────────────────────────────────────────────
+// Lists the tools crbuddy can call, fetched live from /api/tools.
+
+const toolsViewTemplate = (): string => `
+  <div class="view" data-view="tools">
+    <div class="body-1col">
+      <div class="work-wrap">
+        <div class="work-head">
+          <div class="work-title">Tools</div>
+          <div class="work-sub">what crbuddy can do · the model calls these on its own</div>
+        </div>
+        <div class="work-meta tools-meta">loading…</div>
+        <div class="tools-list"></div>
       </div>
     </div>
   </div>

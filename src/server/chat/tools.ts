@@ -79,3 +79,25 @@ const gerritGetCl: ToolDefinition = {
 
 /** All custom tools enabled for the chat agent. */
 export const CRBUDDY_TOOLS: ToolDefinition[] = [gerritGetCl];
+
+/** Lightweight, UI-facing description of each enabled tool (for GET /api/tools). */
+export interface ToolInfo {
+  name: string;
+  label: string;
+  description: string;
+  /** Parameter names the tool accepts, for display. */
+  params: string[];
+}
+
+/** Describe the enabled tools so the GUI can list what crbuddy can do. */
+export function describeTools(): ToolInfo[] {
+  return CRBUDDY_TOOLS.map((t) => {
+    const props = (t.parameters as { properties?: Record<string, unknown> })?.properties ?? {};
+    return {
+      name: t.name,
+      label: t.label,
+      description: t.description,
+      params: Object.keys(props),
+    };
+  });
+}

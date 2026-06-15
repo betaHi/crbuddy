@@ -108,6 +108,15 @@ export async function fetchModels(): Promise<{ models: ModelInfo[]; default: str
   return (await r.json()) as { models: ModelInfo[]; default: string };
 }
 
+export interface ToolInfo { name: string; label: string; description: string; params: string[]; }
+
+export async function fetchTools(): Promise<ToolInfo[]> {
+  const r = await fetch('/api/tools');
+  if (!r.ok) throw new Error(`/api/tools ${r.status}`);
+  const j = (await r.json()) as { tools: ToolInfo[] };
+  return j.tools;
+}
+
 // ─── chat streaming ──────────────────────────────────────────────
 
 export type ChatEvent =

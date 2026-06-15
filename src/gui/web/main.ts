@@ -1,6 +1,6 @@
 // Entry point: mounts the shell and wires all interactivity.
 
-import { fetchBugs, fetchComments, fetchHealth, fetchSessions, fetchWork } from './backend.js';
+import { fetchBugs, fetchComments, fetchHealth, fetchSessions, fetchTools, fetchWork } from './backend.js';
 import { $, $$, escapeHtml } from './dom.js';
 import { shellTemplate } from './templates.js';
 import type { ViewKey, WorkRow } from './types.js';
@@ -10,6 +10,7 @@ const VIEW_TITLES: Record<ViewKey, string> = {
   work: 'My work',
   agents: 'Agents',
   sessions: 'Sessions',
+  tools: 'Tools',
 };
 
 function mount(): void {
@@ -474,6 +475,32 @@ async function refreshSessionsView(): Promise<void> {
   }
 }
 
+async function refreshToolsView(): Promise<void> {
+  const meta = document.querySelector<HTMLElement>('.view[data-view="tools"] .tools-meta');
+  const list = document.querySelector<HTMLElement>('.view[data-view="tools"] .tools-list');
+  if (!list) return;
+  if (meta) meta.textContent = 'loading…';
+  try {
+    const tools = await fetchTools();
+    if (meta) {
+      meta.textContent = tools.length
+        ? `${tools.length} tool${tools.length === 1 ? '' : 's'} the model can call`
+        : 'no tools enabled yet';
+    }
+    list.innerHTML = tools.map(t => `
+      <div class="tool-card">
+        <div class="tool-head">
+          <span class="tool-name">${escapeHtml(t.name)}</span>
+          <span class="tool-label">${escapeHtml(t.label)}</span>
+        </div>
+        <div class="tool-desc">${escapeHtml(t.description)}</div>
+        ${t.params.length ? `<div class="tool-params">${t.params.map(p => `<code>${escapeHtml(p)}</code>`).join(' ')}</div>` : ''}
+      </div>`).join('');
+  } catch (err) {
+    if (meta) meta.textContent = `failed to load: ${String(err)}`;
+  }
+}
+
 // ─── Work view: tab switching (CLs / Bugs) ─────────────────────
 
 let _workTabsWired = false;
@@ -575,6 +602,7 @@ function wireNav(): void {
     // Per-view hooks: re-fetch when the view becomes active.
     if (v === 'work') void refreshWorkView();
     if (v === 'sessions') void refreshSessionsView();
+    if (v === 'tools') void refreshToolsView();
   };
   _activate = activate;
 
@@ -589,7 +617,7 @@ function wireNav(): void {
   activate('home');
   window.addEventListener('hashchange', () => {
     const h = location.hash.replace('#', '') as ViewKey;
-    if ((['home', 'work', 'agents', 'sessions'] as ViewKey[]).includes(h)) activate(h);
+    if ((['home', 'work', 'agents', 'sessions', 'tools'] as ViewKey[]).includes(h)) activate(h);
   });
 }
 

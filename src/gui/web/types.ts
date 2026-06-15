@@ -1,6 +1,6 @@
 // Shared GUI types. Only what the app actually uses.
 
-export type ViewKey = 'home' | 'work' | 'agents' | 'sessions';
+export type ViewKey = 'home' | 'work' | 'agents' | 'sessions' | 'tools';
 
 export interface WorkRow {
   ref: string;

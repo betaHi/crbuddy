@@ -866,6 +866,25 @@ body {
 .row.session-row { grid-template-columns: 1fr 90px 110px 40px; }
 .sessions-list { display: flex; flex-direction: column; }
 
+/* Tools view: one card per tool crbuddy can call */
+.tools-list { display: flex; flex-direction: column; gap: 10px; }
+.tool-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 14px 16px;
+}
+.tool-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.tool-name { font-family: var(--mono); font-size: 13px; color: var(--accent); font-weight: 600; }
+.tool-label { font-size: 12.5px; color: var(--text-dim); }
+.tool-desc { font-size: 13px; color: var(--text); line-height: 1.5; }
+.tool-params { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.tool-params code {
+  font-family: var(--mono); font-size: 11.5px; color: var(--text-dim);
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 2px 7px;
+}
+
 /* CL rows in "My work": ref · status · title · who · age */
 .row.row-cl { grid-template-columns: 90px 80px 1fr 140px 100px; }
 .row.row-cl:hover { background: var(--panel-2); }
