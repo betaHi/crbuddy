@@ -355,13 +355,13 @@ body {
 .waiting-sub { font-size: 11.5px; color: var(--text-mute); margin-top: 8px; }
 
 /* ─── main ─────────────────────────── */
-.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--panel); }
 .topbar {
   height: 52px;
   border-bottom: 1px solid var(--border);
   display: flex; align-items: center;
   padding: 0 22px; gap: 14px;
-  background: rgba(244,246,248,.8);
+  background: rgba(255,255,255,.8);
   backdrop-filter: blur(8px);
   position: sticky; top: 0; z-index: 10;
 }
@@ -560,7 +560,7 @@ body {
 .btn.primary:hover { filter: brightness(1.05); }
 .btn .kbd { background: transparent; border-color: rgba(255,255,255,.30); color: inherit; }
 
-.composer-wrap { padding: 14px 32px 22px; background: var(--bg); }
+.composer-wrap { padding: 14px 32px 22px; background: var(--panel); }
 .composer {
   max-width: 760px; margin: 0 auto;
   background: var(--panel);
@@ -667,17 +667,19 @@ body {
 .submenu.open { display: block; }
 .sub-item { font-size: 13px; }
 
-.newchat-btn {
-  font-family: var(--sans); font-size: 12.5px;
-  color: var(--text-dim);
+.sidebar-newchat {
+  font-family: var(--sans); font-size: 13px; font-weight: 500;
+  color: var(--text);
   background: var(--panel);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  padding: 5px 11px;
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  margin: 4px 0 14px;
+  width: 100%; text-align: left;
   cursor: pointer;
-  transition: background .12s, color .12s, border-color .12s;
+  transition: background .12s, border-color .12s;
 }
-.newchat-btn:hover { background: var(--panel-2); color: var(--text); border-color: var(--text-mute); }
+.sidebar-newchat:hover { background: var(--panel-2); border-color: var(--text-mute); }
 .composer-foot {
   display: flex; align-items: center; gap: 8px;
   margin-top: 6px;
@@ -759,7 +761,7 @@ body {
   margin-top: 18px;
 }
 .agent-card {
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--panel);
   padding: 16px;
@@ -835,14 +837,14 @@ body {
   gap: 14px;
   align-items: center;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--panel);
   border-radius: var(--radius-sm);
   margin-bottom: 6px;
   cursor: pointer;
   transition: border-color .12s, background .12s;
 }
-.row:hover { border-color: var(--border-strong); }
+.row:hover { border-color: var(--text-mute); }
 .row .ref { font-family: var(--mono); font-size: 12.5px; color: var(--accent); }
 .row .pri {
   font-size: 11px; padding: 2px 7px; border-radius: 4px;
@@ -869,7 +871,7 @@ body {
 /* Tools view: one card per tool crbuddy can call */
 .tools-list { display: flex; flex-direction: column; gap: 10px; }
 .tool-card {
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--panel);
   padding: 14px 16px;

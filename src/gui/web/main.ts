@@ -596,9 +596,6 @@ function wireNav(): void {
     views.forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset.view === v));
     crumb.innerHTML = `<b>${VIEW_TITLES[v]}</b>`;
     if (location.hash !== `#${v}`) history.replaceState(null, '', `#${v}`);
-    // New chat button only makes sense on Home.
-    const nc = document.getElementById('newChatBtn');
-    if (nc) nc.style.display = v === 'home' ? '' : 'none';
     // Per-view hooks: re-fetch when the view becomes active.
     if (v === 'work') void refreshWorkView();
     if (v === 'sessions') void refreshSessionsView();

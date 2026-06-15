@@ -11,7 +11,6 @@ export const shellTemplate = (): string => `
     <div class="topbar">
       <div class="crumb"><b>Home</b></div>
       <div class="topbar-spacer"></div>
-      <button id="newChatBtn" class="newchat-btn">＋ New chat</button>
     </div>
     ${homeViewTemplate()}
     ${workViewTemplate()}
@@ -45,6 +44,8 @@ const sidebarTemplate = (): string => `
       </div>
     </div>
 
+    <button id="newChatBtn" class="sidebar-newchat">＋ New chat</button>
+
     <div class="nav-group">
       <div class="nav-item active" data-view="home"><span class="nav-icon">◇</span> Home</div>
       <div class="nav-item" data-view="work"><span class="nav-icon">☰</span> My work</div>
@@ -56,10 +57,10 @@ const sidebarTemplate = (): string => `
       <div class="nav-item" data-view="tools"><span class="nav-icon">⚒</span> Tools</div>
       <div class="nav-item" data-view="agents"><span class="nav-icon">◆</span> Agents</div>
       <div class="nav-item"><span class="nav-icon">⊙</span> Memory</div>
-      <div class="nav-item"><span class="nav-icon">⚙</span> Settings</div>
     </div>
 
     <div class="sidebar-foot">
+      <div class="nav-item"><span class="nav-icon">⚙</span> Settings</div>
       <div class="ver-line"><span>v0.1.0-alpha</span></div>
     </div>
   </aside>
