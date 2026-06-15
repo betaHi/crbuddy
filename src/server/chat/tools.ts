@@ -77,8 +77,65 @@ const gerritGetCl: ToolDefinition = {
   },
 };
 
+const getWeather: ToolDefinition = {
+  name: 'get_weather',
+  label: 'Get Weather',
+  description:
+    'Fetch the current weather for a city: temperature, condition, humidity, ' +
+    'and wind. Accepts a city name (English or Chinese, e.g. "Beijing" or ' +
+    '"北京"). Use this whenever the user asks about the weather somewhere.',
+  promptSnippet: 'get_weather — fetch current weather for a city by name',
+  parameters: Type.Object({
+    city: Type.String({
+      description: 'City name, e.g. "Beijing" or "北京".',
+    }),
+  }),
+  async execute(_toolCallId, params) {
+    const city = String((params as { city: string }).city).trim();
+    if (!city) {
+      return {
+        content: [{ type: 'text', text: 'No city was provided.' }],
+        details: { error: 'no-city' },
+      };
+    }
+    try {
+      // wttr.in: free, no API key. format=j1 returns JSON.
+      const r = await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=j1`, {
+        headers: { 'User-Agent': 'curl/8' }, // wttr.in serves JSON to curl-like agents
+      });
+      if (!r.ok) throw new Error(`wttr.in ${r.status}`);
+      const data = (await r.json()) as {
+        current_condition?: Array<{
+          temp_C?: string;
+          FeelsLikeC?: string;
+          humidity?: string;
+          windspeedKmph?: string;
+          weatherDesc?: Array<{ value?: string }>;
+        }>;
+        nearest_area?: Array<{ areaName?: Array<{ value?: string }> }>;
+      };
+      const c = data.current_condition?.[0];
+      if (!c) throw new Error('no current_condition in response');
+      const area = data.nearest_area?.[0]?.areaName?.[0]?.value ?? city;
+      const desc = c.weatherDesc?.[0]?.value ?? 'unknown';
+      const text =
+        `Weather for ${area}:\n` +
+        `Condition: ${desc}\n` +
+        `Temperature: ${c.temp_C}°C (feels like ${c.FeelsLikeC}°C)\n` +
+        `Humidity: ${c.humidity}%\n` +
+        `Wind: ${c.windspeedKmph} km/h`;
+      return { content: [{ type: 'text', text }], details: c };
+    } catch (err) {
+      return {
+        content: [{ type: 'text', text: `Failed to fetch weather for ${city}: ${String(err)}` }],
+        details: { error: String(err) },
+      };
+    }
+  },
+};
+
 /** All custom tools enabled for the chat agent. */
-export const CRBUDDY_TOOLS: ToolDefinition[] = [gerritGetCl];
+export const CRBUDDY_TOOLS: ToolDefinition[] = [gerritGetCl, getWeather];
 
 /** Lightweight, UI-facing description of each enabled tool (for GET /api/tools). */
 export interface ToolInfo {
