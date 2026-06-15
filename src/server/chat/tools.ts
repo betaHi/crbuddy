@@ -1,17 +1,18 @@
 /**
  * Custom tools the chat agent can call.
  *
- * These are pi `ToolDefinition`s passed to createAgentSession via `customTools`.
+ * Two registration paths coexist here, on purpose, for comparison:
+ *   - gerrit_get_cl  → passed to createAgentSession via `customTools` (SDK path)
+ *   - get_weather    → registered via an inline extension factory using
+ *                      `pi.registerTool()` (extension path)
+ * Both end up in the same tool registry; the difference is only the entry point.
+ *
  * Unlike the built-in file tools (read/bash/edit/write — kept OFF for a
  * web-facing workspace), these are safe, read-only, domain-specific helpers.
- *
- * First tool: gerrit_get_cl — fetch a Chromium CL (subject, commit message,
- * changed files, unresolved comments) so the model can actually review a CL
- * the user pastes, instead of saying "I can't open links".
  */
 
 import { Type } from '@earendil-works/pi-ai';
-import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent';
 
 import { getChangeForReview } from '../clients/gerrit.js';
 
@@ -134,8 +135,25 @@ const getWeather: ToolDefinition = {
   },
 };
 
-/** All custom tools enabled for the chat agent. */
-export const CRBUDDY_TOOLS: ToolDefinition[] = [gerritGetCl, getWeather];
+/** Tools registered via the SDK `customTools` path. */
+export const CRBUDDY_TOOLS: ToolDefinition[] = [gerritGetCl];
+
+/**
+ * Tools registered via the extension path. `weatherExtension` is an inline
+ * ExtensionFactory passed to DefaultResourceLoader's `extensionFactories`; it
+ * calls `pi.registerTool()` for each. Runs even with `noExtensions: true`
+ * (that flag only disables on-disk extension discovery, not inline factories).
+ */
+const EXTENSION_TOOLS: ToolDefinition[] = [getWeather];
+
+export const weatherExtension = (pi: ExtensionAPI): void => {
+  for (const tool of EXTENSION_TOOLS) {
+    pi.registerTool(tool);
+  }
+};
+
+/** Every tool the agent can call, regardless of registration path (for GET /api/tools). */
+const ALL_TOOLS: ToolDefinition[] = [...CRBUDDY_TOOLS, ...EXTENSION_TOOLS];
 
 /** Lightweight, UI-facing description of each enabled tool (for GET /api/tools). */
 export interface ToolInfo {
@@ -148,7 +166,7 @@ export interface ToolInfo {
 
 /** Describe the enabled tools so the GUI can list what crbuddy can do. */
 export function describeTools(): ToolInfo[] {
-  return CRBUDDY_TOOLS.map((t) => {
+  return ALL_TOOLS.map((t) => {
     const props = (t.parameters as { properties?: Record<string, unknown> })?.properties ?? {};
     return {
       name: t.name,
