@@ -8,10 +8,6 @@ import { escapeHtml } from './dom.js';
 export const shellTemplate = (): string => `
   ${sidebarTemplate()}
   <main class="main">
-    <div class="topbar">
-      <div class="crumb"><b>Home</b></div>
-      <div class="topbar-spacer"></div>
-    </div>
     ${homeViewTemplate()}
     ${workViewTemplate()}
     ${agentsViewTemplate()}
@@ -28,15 +24,14 @@ const sidebarTemplate = (): string => `
       <div class="brand-mark">
         <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
           <defs>
-            <linearGradient id="cg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#6d8bff"/>
-              <stop offset="0.5" stop-color="#7b6cf0"/>
+            <radialGradient id="cg" cx="0.35" cy="0.3" r="0.85">
+              <stop offset="0" stop-color="#8fa6ff"/>
+              <stop offset="0.55" stop-color="#6d7cf0"/>
               <stop offset="1" stop-color="#4fbf8b"/>
-            </linearGradient>
+            </radialGradient>
           </defs>
-          <path d="M24.5 9.2 A 10 10 0 1 0 24.5 22.8"
-                fill="none" stroke="url(#cg)" stroke-width="5"
-                stroke-linecap="round"/>
+          <circle cx="16" cy="16" r="13" fill="url(#cg)"/>
+          <ellipse cx="12" cy="11" rx="4.5" ry="3" fill="#fff" opacity="0.35"/>
         </svg>
       </div>
       <div>
