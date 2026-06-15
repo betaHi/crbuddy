@@ -57,7 +57,8 @@ src/server/chat/
   │                 挂 customTools、落盘 SessionManager）；applySessionModelEffort()
   │                 原地切模型/effort（保记忆）；listModels / listPersistedSessions。
   ├── session.ts    会话注册表：Map<conversationId, Entry>。每个 conversation 一个
-  │                 AgentSession（存创建 Promise 去重并发首请求）；busy 锁（并发 409）；
+  │                 AgentSession（存创建 Promise 去重并发首请求，rejected 则清空防砖化）；
+  │                 reserve() 同步原子占锁（并发 409，在任何 mutation 前）；
   │                 启动 hydrateFromDisk() 把盘上会话列为 lazy 条目，首次用时再 open。
   ├── prompt.ts     system prompt（友好助手 + 工具使用指引，如"见 CL 就调 gerrit_get_cl"）。
   ├── tools.ts      自定义工具（ToolDefinition）。第一个：gerrit_get_cl。
@@ -121,8 +122,8 @@ Browser composer
   │  POST /api/chat { prompt, conversationId, model?, effort? }
   ▼
 Express /api/chat
-  │  getOrCreateSession(conversationId)  ← 已有复用 / 没有则 createChatSession
-  │  markBusy()                          ← 同 conversation 并发 → 409
+  │  reserve(conversationId)             ← 同步原子占锁：并发 → 409（在任何 mutation 前）
+  │  getReservedSession(conversationId)  ← 已有复用 / 没有则 createChatSession（恢复磁盘历史）
   ▼
 AgentSession.prompt(text)                ← pi-coding-agent
   │  拼 context（systemPrompt + 历史 + 本轮）；若模型识别到工具需求 →

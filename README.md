@@ -13,18 +13,19 @@
 ## 是什么
 
 一个跑在浏览器里的个人工作台。核心是一个**带记忆的通用聊天助手**（基于
-[`pi-agent-core`](https://github.com/earendil-works/pi)），围绕它接入你的开发上下文——
-目前是 Chromium 的 CL、bug、review 评论，未来可由你自定义 agent 和 skill。
+[`pi`](https://github.com/earendil-works/pi) 的 `createAgentSession`），围绕它接入你的开发上下文——
+目前能直接拉取并 review Chromium 的 CL，未来可由你自定义 agent 和 skill。
 
 ## 能做什么
 
 | | |
 |---|---|
 | **Chat** | 通用助手，流式回复、多轮记忆；可切换模型 + 推理强度 |
+| **Review CL** | 贴一个 CL 号或链接，crbuddy 调工具拉取改动、commit message、未解决评论，给出 review |
 | **My work** | 你的 Gerrit CL，按状态分组，内联展开未解决评论 |
 | **Bugs** | 你 CL 引用的 bug，用浏览器登录态从 Issue Tracker 拉详情 |
-| **Sessions** | 每段对话可点击恢复，完整回放历史 |
-| **Agents** | 自定义 agent 的入口（规划中） |
+| **Sessions** | 每段对话落盘可续，**重启不丢**，可点击恢复并完整回放 |
+| **Agents / Skills** | 自定义 agent / skill 的入口（地基已就位，规划中） |
 
 ## 跑起来
 
@@ -53,14 +54,15 @@ Browser (聊天 + 工作台 UI)            src/gui/web
       │  /api/*（聊天走 SSE）
 Express API                          src/server
       │
-chat/ (pi-agent-core)  ·  clients/ (Gerrit, Issue Tracker)
+chat/ (pi createAgentSession)  ·  clients/ (Gerrit, Issue Tracker)
       │
 Anthropic 兼容模型                    via ANTHROPIC_BASE_URL
 ```
 
-聊天跑在 pi 的 core 层——干净的通用 agent，有记忆，无 coding 包袱。
+聊天跑在 pi 的 `createAgentSession`——把 skill、自定义工具、会话落盘做成一等公民。
+默认关闭文件工具，只挂安全只读工具（如拉 CL 的 `gerrit_get_cl`），保持 web 端安全。
 公开 Chromium 数据（Gerrit CL、评论）无需鉴权；Issue Tracker 复用浏览器本地
-cookie，不走 OAuth。
+cookie，不走 OAuth。详见 [docs/chat-architecture.md](./docs/chat-architecture.md)。
 
 ## 文档
 
@@ -68,7 +70,7 @@ cookie，不走 OAuth。
 |---|---|
 | [CONTEXT.md](./CONTEXT.md) | 30 秒上手 |
 | [STATE.md](./STATE.md) | 当前进度 / 下一步 |
-| [docs/chat-architecture.md](./docs/chat-architecture.md) | 聊天架构（pi-agent-core） |
+| [docs/chat-architecture.md](./docs/chat-architecture.md) | 聊天架构（pi createAgentSession） |
 
 ## 隐私
 

@@ -47,18 +47,24 @@ using local browser cookies (no OAuth).
 - **Chat on createAgentSession** (`src/server/chat/`):
   - `runtime.ts` — bridge-as-provider, `createChatSession()`, disk SessionManager,
     `applySessionModelEffort()`, `listModels()`, `listPersistedSessions()`.
-  - `session.ts` — registry `Map<conversationId, Entry>`; busy lock (409 on
-    concurrent prompt); `hydrateFromDisk()` lazy-lists persisted conversations.
+  - `session.ts` — registry `Map<conversationId, Entry>`; `reserve()` /
+    `getReservedSession()` (synchronous atomic busy lock → 409 before any
+    mutation; rejected creation cleared so a transient failure can't brick a
+    conversation); `hydrateFromDisk()` lazy-lists persisted conversations.
   - `prompt.ts` — persona + tool-use guidance. `tools.ts` — `gerrit_get_cl`.
   - `events.ts` — AgentSession event → SSE. `sse-fix.ts` — strips bridge empty
     `data:` keepalive frames (gpt-5.5 streaming fix).
 - `POST /api/chat` SSE: `{kind:'agent'|'delta'|'tool'|'tool_end'|'done'|'error'}`.
+  conversationIds are normalized at the route so the Map key == the on-disk id.
 - Vite dev proxy `/api → :5174`; `npm run dev` boots both via `concurrently` + `tsx watch`.
 
 ### Verified (session 8)
 Streaming (gpt-5.5), multi-turn memory, model switch keeps memory, restart
 restores a conversation (recalled "teal"), and the model emits a real
-`gerrit_get_cl` tool call when asked to review a CL.
+`gerrit_get_cl` tool call when asked to review a CL. A post-migration code
+review found 8 concurrency/lifecycle issues; the 5 acted-on (busy-lock
+ordering, promise poisoning, async-route hang, id collision, unbounded Map)
+are fixed and re-verified.
 
 ### Not started / next
 - **Skills** (SKILL.md discovery) — loader is wired with `noSkills:true`; flip on
