@@ -13,6 +13,7 @@ function mount(): void {
   // renderWorkRows/renderBugRows selectors keep working.
   document.querySelector('.screen[data-screen="chat"] .chat-wrap')?.insertAdjacentHTML('afterbegin', workScaffoldTemplate());
   wireNav();
+  wireSoonButtons();
   wireSuggestionsAndComposer();
   wireNewChat();
   wireGlobalKeys();
@@ -472,29 +473,37 @@ async function refreshSessionsView(): Promise<void> {
 }
 
 async function refreshToolsView(): Promise<void> {
-  const meta = document.querySelector<HTMLElement>('.view[data-view="tools"] .tools-meta');
-  const list = document.querySelector<HTMLElement>('.view[data-view="tools"] .tools-list');
+  const pane = document.querySelector<HTMLElement>('.screen[data-screen="lib"] [data-lib-pane="tools"]');
+  const meta = pane?.querySelector<HTMLElement>('.tools-meta');
+  const list = pane?.querySelector<HTMLElement>('.tools-list');
   if (!list) return;
   if (meta) meta.textContent = 'loading…';
   try {
     const tools = await fetchTools();
     if (meta) {
       meta.textContent = tools.length
-        ? `${tools.length} tool${tools.length === 1 ? '' : 's'} the model can call`
+        ? `${tools.length} tool${tools.length === 1 ? '' : 's'} the model can call on its own`
         : 'no tools enabled yet';
     }
     list.innerHTML = tools.map(t => `
-      <div class="tool-card">
-        <div class="tool-head">
-          <span class="tool-name">${escapeHtml(t.name)}</span>
-          <span class="tool-label">${escapeHtml(t.label)}</span>
+      <div class="card">
+        <div class="card-top">
+          <div class="card-ic t">⚒</div>
+          <div><div class="card-name">${escapeHtml(t.name)}</div><div class="card-tag">${escapeHtml(t.label)}</div></div>
         </div>
-        <div class="tool-desc">${escapeHtml(t.description)}</div>
-        ${t.params.length ? `<div class="tool-params">${t.params.map(p => `<code>${escapeHtml(p)}</code>`).join(' ')}</div>` : ''}
+        <div class="card-desc">${escapeHtml(t.description)}</div>
+        ${t.params.length ? `<div class="card-foot">${t.params.map(pp => `<span class="chip-s">${escapeHtml(pp)}</span>`).join('')}</div>` : ''}
       </div>`).join('');
   } catch (err) {
     if (meta) meta.textContent = `failed to load: ${String(err)}`;
   }
+}
+
+// "Add tool/agent/skill" buttons are placeholders until their backends exist.
+function wireSoonButtons(): void {
+  document.querySelectorAll<HTMLElement>('[data-soon]').forEach((el) => {
+    el.addEventListener('click', () => window.alert('Coming soon — custom tools / agents / skills are on the roadmap.'));
+  });
 }
 
 // ─── Work view: tab switching (CLs / Bugs) ─────────────────────

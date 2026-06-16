@@ -1214,3 +1214,4 @@ svg.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-eve
 .cmdk-empty { color: var(--text-mute); font-size: 13px; padding: 18px; text-align: center; }
 
 @keyframes dash { to { stroke-dashoffset: -18; } }
+.chip-s { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: var(--panel-2); color: var(--text-dim); font-family: var(--mono); }
