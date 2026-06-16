@@ -1,13 +1,17 @@
 // Entry point: mounts the shell and wires all interactivity.
 
-import { fetchBugs, fetchComments, fetchHealth, fetchSessions, fetchTools, fetchWork } from './backend.js';
+import { fetchBugs, fetchComments, fetchHealth, fetchProjects, fetchSessions, fetchTools, fetchWork } from './backend.js';
+import type { Project } from './backend.js';
 import { $, $$, escapeHtml } from './dom.js';
-import { shellTemplate } from './templates.js';
-import type { ViewKey, WorkRow } from './types.js';
+import { shellTemplate, workScaffoldTemplate } from './templates.js';
+import type { DomainKey, WorkRow } from './types.js';
 
 function mount(): void {
   const app = $('#app');
   app.innerHTML = shellTemplate();
+  // Work (CLs/bugs) lives inside the chat domain; scaffold injected hidden so
+  // renderWorkRows/renderBugRows selectors keep working.
+  document.querySelector('.screen[data-screen="chat"] .chat-wrap')?.insertAdjacentHTML('afterbegin', workScaffoldTemplate());
   wireNav();
   wireSuggestionsAndComposer();
   wireNewChat();
@@ -216,7 +220,7 @@ function newChat(): void {
   if (_msgList) { _msgList.innerHTML = ''; delete _msgList.dataset.cleared; _msgList.style.display = 'none'; }
   if (_emptyState) _emptyState.style.display = '';
   setIdle(true);
-  goToView('home');
+  goToDomain('chat');
   _composer?.focus();
 }
 
@@ -576,39 +580,158 @@ function renderBugRows(pane: HTMLElement, data: { rows: any[]; authMode: string;
 
 // ─── tab navigation ─────────────────────────────────────────────
 
-let _activate: (v: ViewKey) => void = () => {};
+const DOMAINS: DomainKey[] = ['chat', 'flow', 'lib', 'auto', 'set'];
+let _activate: (d: DomainKey) => void = () => {};
 
 function wireNav(): void {
-  const items = $$('.nav-item[data-view]');
-  const views = $$<HTMLElement>('.view[data-view]');
+  const railBtns = $$('.rail-btn[data-dom]');
+  const ctxPanels = $$<HTMLElement>('.ctx[data-ctx]');
+  const screens = $$<HTMLElement>('.screen[data-screen]');
 
-  const activate = (v: ViewKey) => {
-    items.forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset.view === v));
-    views.forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset.view === v));
-    if (location.hash !== `#${v}`) history.replaceState(null, '', `#${v}`);
-    // Per-view hooks: re-fetch when the view becomes active.
-    if (v === 'work') void refreshWorkView();
-    if (v === 'sessions') void refreshSessionsView();
-    if (v === 'tools') void refreshToolsView();
+  const activate = (d: DomainKey) => {
+    railBtns.forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset.dom === d));
+    ctxPanels.forEach((x) => x.classList.toggle('hidden', (x as HTMLElement).dataset.ctx !== d));
+    screens.forEach((x) => x.classList.toggle('show', (x as HTMLElement).dataset.screen === d));
+    if (location.hash !== `#${d}`) history.replaceState(null, '', `#${d}`);
+    if (d === 'chat') void refreshProjectTree();
+    if (d === 'lib') void refreshToolsView();
   };
   _activate = activate;
 
-  items.forEach((it) => {
+  railBtns.forEach((it) => {
     it.addEventListener('click', () => {
-      const v = (it as HTMLElement).dataset.view as ViewKey | undefined;
-      if (v) activate(v);
+      const d = (it as HTMLElement).dataset.dom as DomainKey | undefined;
+      if (d) activate(d);
     });
   });
-
-  // Always open on Home; don't restore a stale hash from a previous visit.
-  activate('home');
-  window.addEventListener('hashchange', () => {
-    const h = location.hash.replace('#', '') as ViewKey;
-    if ((['home', 'work', 'agents', 'sessions', 'tools'] as ViewKey[]).includes(h)) activate(h);
+  document.querySelectorAll<HTMLElement>('.pop-item[data-dom]').forEach((it) => {
+    it.addEventListener('click', () => { const d = it.dataset.dom as DomainKey; if (d) activate(d); });
   });
+
+  activate('chat');
+  window.addEventListener('hashchange', () => {
+    const h = location.hash.replace('#', '') as DomainKey;
+    if (DOMAINS.includes(h)) activate(h);
+  });
+
+  wireLibTabs();
+  wireProfilePop();
+  wireCmdk();
 }
 
-function goToView(v: ViewKey): void { _activate(v); }
+function goToDomain(d: DomainKey): void { _activate(d); }
+
+function wireLibTabs(): void {
+  const tabs = $$<HTMLElement>('.ctx[data-ctx="lib"] .lib-tab');
+  const panes = $$<HTMLElement>('.screen[data-screen="lib"] [data-lib-pane]');
+  tabs.forEach((t) => t.addEventListener('click', () => {
+    const name = t.dataset.lib;
+    tabs.forEach((x) => x.classList.toggle('active', x === t));
+    panes.forEach((pp) => pp.classList.toggle('hidden', (pp as HTMLElement).dataset.libPane !== name));
+  }));
+}
+
+function wireProfilePop(): void {
+  const btn = document.getElementById('profileBtn');
+  const pop = document.getElementById('profilePop');
+  if (!btn || !pop) return;
+  btn.addEventListener('click', (e) => { e.stopPropagation(); pop.classList.toggle('show'); });
+  pop.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', () => pop.classList.remove('show'));
+}
+
+function wireCmdk(): void {
+  const overlay = document.getElementById('cmdkOverlay');
+  const input = document.getElementById('cmdkInput') as HTMLInputElement | null;
+  const railSearch = document.getElementById('railSearch');
+  if (!overlay) return;
+  const open = () => { overlay.classList.add('show'); void renderCmdk(); setTimeout(() => input?.focus(), 30); };
+  const close = () => overlay.classList.remove('show');
+  railSearch?.addEventListener('click', open);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); open(); }
+    if (e.key === 'Escape') close();
+  });
+  input?.addEventListener('input', () => void renderCmdk(input.value));
+}
+
+async function renderCmdk(query = ''): Promise<void> {
+  const list = document.getElementById('cmdkList');
+  if (!list) return;
+  const q = query.trim().toLowerCase();
+  const match = (str: string) => !q || str.toLowerCase().includes(q);
+  let html = '';
+  try {
+    const { sessions } = await fetchSessions();
+    const hits = sessions.filter((x) => match(x.title)).slice(0, 6);
+    if (hits.length) {
+      html += '<div class="cmdk-group">Sessions</div>';
+      html += hits.map((x) => `<div class="cmdk-item" data-cid="${escapeHtml(x.id)}"><svg class="ck-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.38 8.38 0 0 1-8.9 8.4 9 9 0 0 1-4.1-.9L3 21l1.9-5a8.5 8.5 0 0 1-.9-3.9 8.38 8.38 0 0 1 8.4-8.9 8.5 8.5 0 0 1 8.5 8.3z"/></svg><span class="ck-t">${escapeHtml(x.title)}</span><span class="ck-meta">${x.turns} turns</span></div>`).join('');
+    }
+  } catch { /* offline */ }
+  try {
+    const tools = await fetchTools();
+    const hits = tools.filter((t) => match(t.name) || match(t.label)).slice(0, 6);
+    if (hits.length) {
+      html += '<div class="cmdk-group">Tools</div>';
+      html += hits.map((t) => `<div class="cmdk-item" data-dom="lib"><svg class="ck-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg><span class="ck-t">${escapeHtml(t.name)}</span><span class="ck-meta">tool</span></div>`).join('');
+    }
+  } catch { /* offline */ }
+  if (!html) html = '<div class="cmdk-empty">No matches</div>';
+  list.innerHTML = html;
+  list.querySelectorAll<HTMLElement>('.cmdk-item').forEach((it) => it.addEventListener('click', () => {
+    document.getElementById('cmdkOverlay')?.classList.remove('show');
+    const cid = it.dataset.cid; const dom = it.dataset.dom as DomainKey | undefined;
+    if (cid) { goToDomain('chat'); void resumeSession(cid); }
+    else if (dom) goToDomain(dom);
+  }));
+}
+
+// Project -> session tree in the chat ctx panel (real data in Stage 2).
+async function refreshProjectTree(): Promise<void> {
+  const tree = document.querySelector<HTMLElement>('.ctx[data-ctx="chat"] .proj-tree');
+  if (!tree) return;
+  try {
+    const projects = await fetchProjects();
+    tree.innerHTML = renderProjectTree(projects);
+    wireProjectTree(tree);
+  } catch {
+    tree.innerHTML = '<div class="work-meta" style="padding:12px 10px">projects unavailable</div>';
+  }
+}
+
+function renderProjectTree(projects: Project[]): string {
+  if (!projects.length) return '<div class="work-meta" style="padding:12px 10px">no conversations yet — start one</div>';
+  return projects.map((p, i) => {
+    const open = i === 0 ? ' open' : '';
+    const sessions = p.sessions.map((sx) => `
+      <div class="sess" data-cid="${escapeHtml(sx.id)}">
+        <span class="sess-dot${sx.running ? ' run' : ''}"></span>
+        <div class="sess-body"><div class="sess-title">${escapeHtml(sx.title)}</div><div class="sess-sub">${sx.turns} turns</div></div>
+      </div>`).join('');
+    return `
+      <div class="proj${open}">
+        <div class="proj-head">
+          <svg class="proj-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="proj-ic">▣</div><div class="proj-name">${escapeHtml(p.name)}</div><span class="proj-count">${p.sessionCount}</span>
+        </div>
+        <div class="proj-sessions">${sessions || '<div class="sess-sub" style="padding:6px 9px">empty</div>'}</div>
+      </div>`;
+  }).join('');
+}
+
+function wireProjectTree(tree: HTMLElement): void {
+  tree.querySelectorAll<HTMLElement>('.proj-head').forEach((h) => {
+    h.addEventListener('click', () => h.parentElement?.classList.toggle('open'));
+  });
+  tree.querySelectorAll<HTMLElement>('.sess').forEach((row) => {
+    row.addEventListener('click', () => {
+      const cid = row.dataset.cid;
+      if (cid) { tree.querySelectorAll('.sess.active').forEach((x) => x.classList.remove('active')); row.classList.add('active'); void resumeSession(cid); }
+    });
+  });
+}
 
 // ─── suggestions + composer ─────────────────────────────────────
 
@@ -641,7 +764,7 @@ function setConversationId(id: string): void {
  */
 async function resumeSession(id: string): Promise<void> {
   setConversationId(id);
-  goToView('home');
+  goToDomain('chat');
   // Reset the visible thread, then replay.
   setIdle(false);
   _emptyState.style.display = 'none';
@@ -673,7 +796,7 @@ async function resumeSession(id: string): Promise<void> {
 }
 
 function chatWrap(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('.view[data-view="home"] .chat-wrap');
+  return document.querySelector<HTMLElement>('.screen[data-screen="chat"] .chat-wrap');
 }
 
 /** Centered welcome+composer state, before any message. */
@@ -694,7 +817,7 @@ function ensureChatVisible(): void {
   if (wasIdle) {
     wrap?.classList.remove('idle');
     // play the one-shot drop animation as the composer moves to the bottom
-    const cw = document.querySelector<HTMLElement>('.view[data-view="home"] .composer-wrap');
+    const cw = document.querySelector<HTMLElement>('.screen[data-screen="chat"] .composer-wrap');
     if (cw) {
       cw.classList.remove('drop');
       void cw.offsetWidth; // reflow to restart the animation

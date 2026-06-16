@@ -91,6 +91,39 @@ export async function fetchSessions(): Promise<{ sessions: SessionSummary[] }> {
   return (await r.json()) as { sessions: SessionSummary[] };
 }
 
+export interface ProjectSession {
+  id: string;
+  title: string;
+  turns: number;
+  lastUsedAt: number;
+  running?: boolean;
+}
+export interface Project {
+  id: string;
+  name: string;
+  sessionCount: number;
+  sessions: ProjectSession[];
+}
+
+/** Projects with their sessions. Falls back to a single "unfiled" group from
+ *  /api/sessions if /api/projects isn't available yet (Stage 1 before backend). */
+export async function fetchProjects(): Promise<Project[]> {
+  try {
+    const r = await fetch('/api/projects');
+    if (r.ok) {
+      const j = (await r.json()) as { projects: Project[] };
+      if (Array.isArray(j.projects)) return j.projects;
+    }
+  } catch { /* fall through to sessions */ }
+  const { sessions } = await fetchSessions();
+  return [{
+    id: 'unfiled',
+    name: 'Unfiled',
+    sessionCount: sessions.length,
+    sessions: sessions.map((s) => ({ id: s.id, title: s.title, turns: s.turns, lastUsedAt: s.lastUsedAt })),
+  }];
+}
+
 export interface TranscriptMessage { role: 'user' | 'assistant'; text: string; }
 
 export async function fetchTranscript(id: string): Promise<TranscriptMessage[]> {
