@@ -508,6 +508,19 @@ function wireSoonButtons(): void {
   });
 }
 
+// Settings: fill bridge/model/account from /api/health (read-only).
+async function refreshSettings(): Promise<void> {
+  try {
+    const h = await fetchHealth();
+    const setText = (sel: string, v: string) => { const el = document.querySelector<HTMLElement>(sel); if (el) el.textContent = v; };
+    setText('.set-bridge', h.bridge?.baseURL ?? 'not configured');
+    setText('.set-default-model', h.bridge?.model ?? '—');
+    const mail = h.defaultEmail || 'local workspace';
+    setText('#setMail', mail);
+    setText('#popMail', mail);
+  } catch { /* backend offline */ }
+}
+
 // ─── Work view: tab switching (CLs / Bugs) ─────────────────────
 
 let _workTabsWired = false;
@@ -607,6 +620,7 @@ function wireNav(): void {
     if (d === 'chat') void refreshProjectTree();
     if (d === 'sessions') void refreshSessionsView();
     if (d === 'lib') void refreshToolsView();
+    if (d === 'set') void refreshSettings();
   };
   _activate = activate;
 
