@@ -1,6 +1,6 @@
 // Entry point: mounts the shell and wires all interactivity.
 
-import { fetchBugs, fetchComments, fetchHealth, fetchProjects, fetchSessions, fetchTools, fetchWork } from './backend.js';
+import { createProject, fetchBugs, fetchComments, fetchHealth, fetchProjects, fetchSessions, fetchTools, fetchWork } from './backend.js';
 import type { Project } from './backend.js';
 import { $, $$, escapeHtml } from './dom.js';
 import { shellTemplate, workScaffoldTemplate } from './templates.js';
@@ -617,6 +617,7 @@ function wireNav(): void {
   wireLibTabs();
   wireProfilePop();
   wireCmdk();
+  wireChatCtx();
 }
 
 function goToDomain(d: DomainKey): void { _activate(d); }
@@ -688,23 +689,52 @@ async function renderCmdk(query = ''): Promise<void> {
   }));
 }
 
-// Project -> session tree in the chat ctx panel (real data in Stage 2).
+// Project -> session tree in the chat ctx panel.
+let _projects: Project[] = [];
+
 async function refreshProjectTree(): Promise<void> {
   const tree = document.querySelector<HTMLElement>('.ctx[data-ctx="chat"] .proj-tree');
   if (!tree) return;
   try {
-    const projects = await fetchProjects();
-    tree.innerHTML = renderProjectTree(projects);
+    _projects = await fetchProjects();
+    const q = (document.querySelector<HTMLInputElement>('.ctx[data-ctx="chat"] .sess-search')?.value ?? '').trim().toLowerCase();
+    tree.innerHTML = renderProjectTree(filterProjects(_projects, q), !!q);
     wireProjectTree(tree);
   } catch {
     tree.innerHTML = '<div class="work-meta" style="padding:12px 10px">projects unavailable</div>';
   }
 }
 
-function renderProjectTree(projects: Project[]): string {
+function filterProjects(projects: Project[], q: string): Project[] {
+  if (!q) return projects;
+  return projects
+    .map((p) => ({ ...p, sessions: p.sessions.filter((s) => s.title.toLowerCase().includes(q)) }))
+    .filter((p) => p.sessions.length > 0);
+}
+
+// New-project button + session search box in the chat ctx panel.
+function wireChatCtx(): void {
+  const newBtn = document.getElementById('newProjectBtn');
+  newBtn?.addEventListener('click', async () => {
+    const name = window.prompt('Project name')?.trim();
+    if (!name) return;
+    await createProject(name);
+    await refreshProjectTree();
+  });
+  const search = document.querySelector<HTMLInputElement>('.ctx[data-ctx="chat"] .sess-search');
+  search?.addEventListener('input', () => {
+    const tree = document.querySelector<HTMLElement>('.ctx[data-ctx="chat"] .proj-tree');
+    if (!tree) return;
+    const q = search.value.trim().toLowerCase();
+    tree.innerHTML = renderProjectTree(filterProjects(_projects, q), !!q);
+    wireProjectTree(tree);
+  });
+}
+
+function renderProjectTree(projects: Project[], allOpen = false): string {
   if (!projects.length) return '<div class="work-meta" style="padding:12px 10px">no conversations yet — start one</div>';
   return projects.map((p, i) => {
-    const open = i === 0 ? ' open' : '';
+    const open = (allOpen || i === 0) ? ' open' : '';
     const sessions = p.sessions.map((sx) => `
       <div class="sess" data-cid="${escapeHtml(sx.id)}">
         <span class="sess-dot${sx.running ? ' run' : ''}"></span>

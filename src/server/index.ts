@@ -17,6 +17,7 @@ import { agentEventToFrame, collectMessageText } from './chat/events.js';
 import { chatRuntimeInfo, listModels, normalizeConversationId } from './chat/runtime.js';
 import { describeTools } from './chat/tools.js';
 import { clearBusy, getReservedSession, getTranscript, hydrateFromDisk, listSessions, reserve, resetConversation, sessionStats } from './chat/session.js';
+import { assignSession, createProject, listProjects } from './chat/projects.js';
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -130,6 +131,38 @@ app.post('/api/chat/reset', (req, res) => {
 /** GET /api/sessions — chat conversations (live + disk-resident). */
 app.get('/api/sessions', (_req, res) => {
   res.json({ sessions: listSessions() });
+});
+
+/** GET /api/projects — sessions grouped by project (+ an Unfiled group). */
+app.get('/api/projects', async (_req, res) => {
+  try {
+    res.json({ projects: await listProjects() });
+  } catch (err) {
+    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+  }
+});
+
+/** POST /api/projects { name } — create a project. */
+app.post('/api/projects', async (req, res) => {
+  const name = String((req.body && req.body.name) ?? '').trim();
+  if (!name) return res.status(400).json({ error: 'missing name' });
+  try {
+    res.json({ project: await createProject(name) });
+  } catch (err) {
+    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+  }
+});
+
+/** PUT /api/sessions/:id/project { projectId } — assign a session to a project. */
+app.put('/api/sessions/:id/project', async (req, res) => {
+  const id = normalizeConversationId(String(req.params.id));
+  const projectId = req.body?.projectId ? String(req.body.projectId) : null;
+  try {
+    await assignSession(id, projectId);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+  }
 });
 
 /** GET /api/models — model list from the bridge, normalized for the picker. */

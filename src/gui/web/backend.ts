@@ -124,6 +124,30 @@ export async function fetchProjects(): Promise<Project[]> {
   }];
 }
 
+/** Create a project; returns its id/name. */
+export async function createProject(name: string): Promise<{ id: string; name: string } | null> {
+  try {
+    const r = await fetch('/api/projects', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { project: { id: string; name: string } };
+    return j.project;
+  } catch { return null; }
+}
+
+/** Assign a session to a project (or null to unfile it). */
+export async function assignSessionProject(sessionId: string, projectId: string | null): Promise<boolean> {
+  try {
+    const r = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/project`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId }),
+    });
+    return r.ok;
+  } catch { return false; }
+}
+
 export interface TranscriptMessage { role: 'user' | 'assistant'; text: string; }
 
 export async function fetchTranscript(id: string): Promise<TranscriptMessage[]> {
