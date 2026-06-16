@@ -627,6 +627,7 @@ function wireNav(): void {
   wireProfilePop();
   wireCmdk();
   wireChatCtx();
+  wireFlowNodes();
 }
 
 function goToDomain(d: DomainKey): void { _activate(d); }
@@ -719,6 +720,34 @@ function filterProjects(projects: Project[], q: string): Project[] {
   return projects
     .map((p) => ({ ...p, sessions: p.sessions.filter((s) => s.title.toLowerCase().includes(q)) }))
     .filter((p) => p.sessions.length > 0);
+}
+
+// Workflow DAG: clicking a node updates the inspector (placeholder data; Stage 4).
+const FLOW_NODES: Record<string, { ic: string; name: string; role: string; state: 'run' | 'done' | 'wait'; label: string }> = {
+  planner:  { ic: '◇', name: 'Planner',    role: 'decompose task',        state: 'done', label: 'Done' },
+  reviewer: { ic: '◆', name: 'Reviewer',   role: 'read diff · find issues', state: 'run',  label: 'Running' },
+  linter:   { ic: '◆', name: 'Linter',     role: 'run cpplint',           state: 'run',  label: 'Running' },
+  fixer:    { ic: '◆', name: 'Fixer',      role: 'apply fixes',           state: 'wait', label: 'Waiting' },
+  sum:      { ic: '◇', name: 'Summarizer', role: 'write report',          state: 'wait', label: 'Waiting' },
+};
+
+function wireFlowNodes(): void {
+  const nodes = $$<HTMLElement>('.screen[data-screen="flow"] .node');
+  const stateColor: Record<string, string> = { run: 'var(--cyan)', done: 'var(--green)', wait: 'var(--amber)' };
+  nodes.forEach((n) => n.addEventListener('click', () => {
+    const key = n.dataset.node ?? '';
+    const d = FLOW_NODES[key];
+    if (!d) return;
+    nodes.forEach((x) => x.classList.remove('sel'));
+    n.classList.add('sel');
+    const set = (id: string, v: string) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('ispIc', d.ic); set('ispName', d.name); set('ispRole', d.role);
+    const badge = document.getElementById('ispBadge');
+    if (badge) {
+      badge.className = `badge ${d.state}`;
+      badge.innerHTML = `<span class="st-dot" style="background:${stateColor[d.state]}"></span> ${d.label}`;
+    }
+  }));
 }
 
 // New-project button + session search box in the chat ctx panel.
