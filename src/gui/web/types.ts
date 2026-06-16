@@ -1,7 +1,7 @@
 // Shared GUI types. Only what the app actually uses.
 
 /** Activity-rail domains. Library sub-tabs + project expansion are in-domain state. */
-export type DomainKey = 'chat' | 'flow' | 'lib' | 'auto' | 'set';
+export type DomainKey = 'chat' | 'sessions' | 'flow' | 'lib' | 'auto' | 'set';
 
 export interface WorkRow {
   ref: string;

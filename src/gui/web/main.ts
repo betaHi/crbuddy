@@ -443,28 +443,30 @@ function relativeTime(ms: number): string {
 }
 
 async function refreshSessionsView(): Promise<void> {
-  const meta = document.querySelector<HTMLElement>('.view[data-view="sessions"] .sessions-meta');
-  const list = document.querySelector<HTMLElement>('.view[data-view="sessions"] .sessions-list');
+  const screen = document.querySelector<HTMLElement>('.screen[data-screen="sessions"]');
+  const meta = screen?.querySelector<HTMLElement>('.sessions-meta');
+  const list = screen?.querySelector<HTMLElement>('.sessions-list');
   if (!list) return;
   if (meta) meta.textContent = 'loading…';
   try {
     const { sessions } = await fetchSessions();
+    const count = document.querySelector<HTMLElement>('.ctx[data-ctx="sessions"] .all-sess-count');
+    if (count) count.textContent = `${sessions.length} total`;
     if (meta) {
       meta.textContent = sessions.length
-        ? `${sessions.length} conversation${sessions.length === 1 ? '' : 's'} · this server session`
-        : 'no conversations yet — start one on Home';
+        ? `${sessions.length} conversation${sessions.length === 1 ? '' : 's'}`
+        : 'no conversations yet — start one in chat';
     }
     list.innerHTML = sessions.map(s => `
-      <div class="row session-row" data-cid="${escapeHtml(s.id)}">
-        <div class="title">${escapeHtml(s.title)}</div>
-        <div class="who">${s.turns} turn${s.turns === 1 ? '' : 's'}</div>
-        <div class="age">${escapeHtml(relativeTime(s.lastUsedAt))}</div>
-        <div class="age">→</div>
+      <div class="sess-card" data-cid="${escapeHtml(s.id)}">
+        <span class="sess-dot"></span>
+        <div class="sess-card-body"><div class="sess-card-title">${escapeHtml(s.title)}</div><div class="sess-card-sub">${s.turns} turn${s.turns === 1 ? '' : 's'} · ${escapeHtml(relativeTime(s.lastUsedAt))}</div></div>
+        <span class="sess-card-go">→</span>
       </div>`).join('');
-    list.querySelectorAll<HTMLElement>('.session-row').forEach(row => {
+    list.querySelectorAll<HTMLElement>('.sess-card').forEach(row => {
       row.addEventListener('click', () => {
         const cid = row.dataset.cid;
-        if (cid) void resumeSession(cid);
+        if (cid) { goToDomain('chat'); void resumeSession(cid); }
       });
     });
   } catch (err) {
@@ -589,7 +591,7 @@ function renderBugRows(pane: HTMLElement, data: { rows: any[]; authMode: string;
 
 // ─── tab navigation ─────────────────────────────────────────────
 
-const DOMAINS: DomainKey[] = ['chat', 'flow', 'lib', 'auto', 'set'];
+const DOMAINS: DomainKey[] = ['chat', 'sessions', 'flow', 'lib', 'auto', 'set'];
 let _activate: (d: DomainKey) => void = () => {};
 
 function wireNav(): void {
@@ -603,6 +605,7 @@ function wireNav(): void {
     screens.forEach((x) => x.classList.toggle('show', (x as HTMLElement).dataset.screen === d));
     if (location.hash !== `#${d}`) history.replaceState(null, '', `#${d}`);
     if (d === 'chat') void refreshProjectTree();
+    if (d === 'sessions') void refreshSessionsView();
     if (d === 'lib') void refreshToolsView();
   };
   _activate = activate;
@@ -777,14 +780,16 @@ function renderProjectTree(projects: Project[], allOpen = false): string {
       <div class="sess" data-cid="${escapeHtml(sx.id)}">
         <span class="sess-dot${sx.running ? ' run' : ''}"></span>
         <div class="sess-body"><div class="sess-title">${escapeHtml(sx.title)}</div><div class="sess-sub">${sx.turns} turns</div></div>
+        <span class="sess-time">${escapeHtml(relativeTime(sx.lastUsedAt))}</span>
       </div>`).join('');
     return `
       <div class="proj${open}">
         <div class="proj-head">
           <svg class="proj-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <div class="proj-ic">▣</div><div class="proj-name">${escapeHtml(p.name)}</div><span class="proj-count">${p.sessionCount}</span>
+          <span class="proj-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" stroke-linejoin="round"/></svg></span>
+          <div class="proj-name">${escapeHtml(p.name)}</div><span class="proj-count">${p.sessionCount}</span>
         </div>
-        <div class="proj-sessions">${sessions || '<div class="sess-sub" style="padding:6px 9px">empty</div>'}</div>
+        <div class="proj-sessions"><div class="proj-sessions-inner">${sessions || '<div class="sess-sub" style="padding:6px 9px">empty</div>'}</div></div>
       </div>`;
   }).join('');
 }

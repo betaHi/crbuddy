@@ -14,12 +14,14 @@ import { escapeHtml } from './dom.js';
 export const shellTemplate = (): string => `
   ${railTemplate()}
   ${chatCtxTemplate()}
+  ${sessionsCtxTemplate()}
   ${flowCtxTemplate()}
   ${libCtxTemplate()}
   ${autoCtxTemplate()}
   ${setCtxTemplate()}
   <main class="main">
     ${chatScreenTemplate()}
+    ${sessionsScreenTemplate()}
     ${flowScreenTemplate()}
     ${libScreenTemplate()}
     ${autoScreenTemplate()}
@@ -45,6 +47,10 @@ const railTemplate = (): string => `
     <button class="rail-btn active" data-dom="chat" title="Chat">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.38 8.38 0 0 1-8.9 8.4 9 9 0 0 1-4.1-.9L3 21l1.9-5a8.5 8.5 0 0 1-.9-3.9 8.38 8.38 0 0 1 8.4-8.9 8.5 8.5 0 0 1 8.5 8.3z" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span class="rail-tip">Chat</span>
+    </button>
+    <button class="rail-btn" data-dom="sessions" title="Sessions">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"/></svg>
+      <span class="rail-tip">Sessions</span>
     </button>
     <button class="rail-btn" data-dom="flow" title="Workflows">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="6" height="5" rx="1.5"/><rect x="15" y="4" width="6" height="5" rx="1.5"/><rect x="9" y="15" width="6" height="5" rx="1.5"/><path d="M6 9v3a2 2 0 0 0 2 2h0m10-5v3a2 2 0 0 1-2 2h0" stroke-linecap="round"/></svg>
@@ -91,13 +97,23 @@ const searchBox = (ph: string, cls = ''): string => `
 // Chat ctx — Project → session tree (rows filled by main.ts; static placeholder here)
 const chatCtxTemplate = (): string => `
   <aside class="ctx" data-ctx="chat">
-    <div class="ctx-head"><span class="ctx-title">Chat</span>
-      <button class="ctx-add" id="newProjectBtn" title="New project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg></button>
-    </div>
+    <div class="ctx-head"><span class="ctx-title">Chat</span></div>
     <button id="newChatBtn" class="primary-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg> New chat</button>
     ${searchBox('Search sessions…', 'sess-search')}
     <div class="ctx-scroll proj-tree">
       <div class="proj-loading work-meta" style="padding:12px 10px">loading projects…</div>
+    </div>
+    <button id="newProjectBtn" class="ctx-newproj"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg> New project</button>
+  </aside>
+`;
+
+// Sessions ctx — quick filters
+const sessionsCtxTemplate = (): string => `
+  <aside class="ctx hidden" data-ctx="sessions">
+    <div class="ctx-head"><span class="ctx-title">Sessions</span></div>
+    ${searchBox('Search all sessions…', 'all-sess-search')}
+    <div class="ctx-scroll">
+      <div class="ctx-item active"><span class="ci-dot">≡</span><div class="ci-body"><div class="ci-title">All conversations</div><div class="ci-sub all-sess-count"></div></div></div>
     </div>
   </aside>
 `;
@@ -214,6 +230,17 @@ const workScreenScaffold = (): string => `
       <div class="work-pane" data-pane="bugs" style="display:none"><div class="bugs-meta">loading…</div></div>
     </div>
   </div>
+`;
+
+// SESSIONS screen — flat list of all conversations (click -> chat)
+const sessionsScreenTemplate = (): string => `
+  <section class="screen" data-screen="sessions">
+    <div class="grid-wrap">
+      <div class="grid-head"><div><h2>Sessions</h2><p>Every conversation · click to resume in chat</p></div></div>
+      <div class="work-meta sessions-meta">loading…</div>
+      <div class="sessions-list"></div>
+    </div>
+  </section>
 `;
 
 // FLOW screen — DAG canvas + inspector (placeholder run; Stage 4)
