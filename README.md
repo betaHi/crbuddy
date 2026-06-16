@@ -6,6 +6,8 @@
 
 本地运行 · 单人使用 · 数据不出本机
 
+中文 · [English](./README.en.md)
+
 </div>
 
 ![crbuddy workspace](./docs/assets/workspace.png)
