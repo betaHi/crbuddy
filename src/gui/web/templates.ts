@@ -221,13 +221,11 @@ const workScreenScaffold = (): string => `
   <div class="view" data-view="work" hidden>
     <div class="work-wrap">
       <div class="work-emailbar">
-        <input id="workEmail" class="work-email-input" type="email" autocomplete="email" placeholder="you@chromium.org — your Gerrit email" />
+        <input id="workEmail" class="work-email-input" type="email" autocomplete="email" placeholder="you@example.org — your Gerrit email" />
         <button id="workReload" class="work-reload-btn">Reload</button>
       </div>
       <div class="work-meta">enter your email and hit Reload</div>
-      <div class="tabs"><div class="tab active" data-tab="cls">CLs</div><div class="tab" data-tab="bugs">Bugs</div></div>
       <div class="work-pane" data-pane="cls"></div>
-      <div class="work-pane" data-pane="bugs" style="display:none"><div class="bugs-meta">loading…</div></div>
     </div>
   </div>
 `;

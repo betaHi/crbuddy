@@ -13,11 +13,14 @@
  * pi layer produces the events.
  */
 
+import type { PanelState } from 'pi-loom';
+
 export type SseFrame =
   | { kind: 'agent'; name: string }
   | { kind: 'delta'; text: string }
   | { kind: 'tool'; name: string; args?: string }
   | { kind: 'tool_end'; name: string; ok: boolean }
+  | { kind: 'workflow_panel'; state: PanelState }
   | { kind: 'done' }
   | { kind: 'error'; message: string };
 

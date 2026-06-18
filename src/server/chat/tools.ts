@@ -19,7 +19,7 @@ import { getChangeForReview } from '../clients/gerrit.js';
 /** Pull a CL number out of a raw number, a gerrit URL, or "cl/123" style text. */
 function extractClNumber(input: string): number | null {
   const s = input.trim();
-  // chromium-review.googlesource.com/c/chromium/src/+/7915991
+  // e.g. https://<gerrit-host>/c/<project>/+/7915991
   const url = /\/\+\/(\d+)/.exec(s);
   if (url) return Number(url[1]);
   // bare number, or "cl/123" / "CL 123"
@@ -31,15 +31,15 @@ const gerritGetCl: ToolDefinition = {
   name: 'gerrit_get_cl',
   label: 'Get Gerrit CL',
   description:
-    'Fetch a Chromium Gerrit changelist (CL) for review: subject, status, ' +
+    'Fetch a Gerrit changelist (CL) for review: subject, status, ' +
     'commit message, the list of changed files with per-file line counts, and ' +
     'any unresolved review comments. Accepts a CL number or a ' +
-    'chromium-review.googlesource.com URL. Use this whenever the user asks you ' +
+    'Gerrit review URL. Use this whenever the user asks you ' +
     'to look at, review, or summarize a CL.',
-  promptSnippet: 'gerrit_get_cl — fetch a Chromium CL by number or URL for review',
+  promptSnippet: 'gerrit_get_cl — fetch a Gerrit CL by number or URL for review',
   parameters: Type.Object({
     cl: Type.String({
-      description: 'CL number (e.g. "7915991") or a chromium-review URL.',
+      description: 'CL number (e.g. "7915991") or a Gerrit review URL.',
     }),
   }),
   async execute(_toolCallId, params) {

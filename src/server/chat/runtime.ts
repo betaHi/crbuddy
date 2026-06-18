@@ -28,6 +28,7 @@ import type { AgentSession } from '@earendil-works/pi-coding-agent';
 import { CRBUDDY_SYSTEM_PROMPT } from './prompt.js';
 import { installSseFix } from './sse-fix.js';
 import { CRBUDDY_TOOLS, weatherExtension } from './tools.js';
+import { workflowExtension } from './workflow-ext.js';
 
 // The bridge sends empty `data:` keepalive frames that crash the OpenAI SDK's
 // SSE parser (seen with gpt-5.5). Patch global fetch before any model client
@@ -163,7 +164,7 @@ export async function createChatSession(opts: CreateChatSessionOptions): Promise
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    extensionFactories: [weatherExtension], // registers get_weather via pi.registerTool
+    extensionFactories: [weatherExtension, workflowExtension], // get_weather + run_workflow
   });
   await loader.reload();
 

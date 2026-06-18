@@ -6,14 +6,13 @@ import {
   GERRIT_BASE,
   getChangeComments,
   listOpenOwnedCLs,
-  listOwnedBugRefs,
   listOwnedCLs,
   listReviewQueue,
   listReviewedByMe,
 } from './clients/gerrit.js';
 import type { GerritChange } from './clients/gerrit.js';
-import { getIssues, issueTrackerReady } from './clients/issuetracker.js';
 import { agentEventToFrame, collectMessageText } from './chat/events.js';
+import { runWithWorkflowSink } from './chat/workflow-bus.js';
 import { chatRuntimeInfo, listModels, normalizeConversationId } from './chat/runtime.js';
 import { describeTools } from './chat/tools.js';
 import { clearBusy, getReservedSession, getTranscript, hydrateFromDisk, listSessions, reserve, resetConversation, sessionStats } from './chat/session.js';
@@ -105,7 +104,11 @@ app.post('/api/chat', async (req, res) => {
       }
     });
 
-    await session.prompt(prompt);
+    // Run the turn with a workflow sink bound to THIS request's `send`, so the
+    // run_workflow tool (deep inside session.prompt) can stream its live panel
+    // back over this exact SSE stream. AsyncLocalStorage isolates concurrent
+    // conversations without any id bookkeeping.
+    await runWithWorkflowSink({ send: (frame) => send(frame) }, () => session.prompt(prompt));
     finished = true;
     try { unsubscribe?.(); } catch {}
     send({ kind: 'done' });
@@ -225,96 +228,6 @@ app.get('/api/work', async (req, res) => {
   }
 });
 
-/**
- * GET /api/bugs?email=<email>
- * Returns bugs referenced from the user's CLs, enriched with title / status /
- * priority / component fetched from Issue Tracker using local browser cookies.
- * If cookie auth isn't available, returns the raw refs only.
- */
-app.get('/api/bugs', async (req, res) => {
-  const email = String(req.query.email ?? DEFAULT_EMAIL);
-  if (!email) return res.status(400).json({ error: 'missing email' });
-  try {
-    const refs = await listOwnedBugRefs(email, 150);
-    const ids = [...refs.keys()];
-    const ready = issueTrackerReady();
-    const issues = ready ? await getIssues(ids) : [];
-    const byId = new Map(issues.map(i => [i.id, i]));
-    const me = email.toLowerCase();
-    const meLocal = me.split('@')[0] ?? '';
-    const meDomain = me.split('@')[1] ?? '';
-
-    /** Buganizer abbreviates assignee emails like "ab...@example.com".
-     *  Match against the user's full email, tolerating that ellipsis. */
-    const isMine = (asn: string): boolean => {
-      if (!asn) return false;
-      const a = asn.toLowerCase();
-      if (a === me) return true;
-      const m = /^([a-z0-9]+)\.\.\.@(.+)$/.exec(a);
-      if (!m) return false;
-      const [, prefix, domain] = m;
-      return domain === meDomain && meLocal.startsWith(prefix);
-    };
-
-    /** 0 = needs me now, 3 = terminal/closed. Lower sorts first. */
-    const TERMINAL = new Set([
-      'FIXED', 'VERIFIED', 'OBSOLETE', 'DUPLICATE',
-      'NOT_REPRODUCIBLE', 'INTENDED_BEHAVIOR', 'INFEASIBLE',
-    ]);
-    const bucket = (r: { status: string; assignee: string; accessible: boolean }): number => {
-      const terminal = TERMINAL.has(r.status);
-      if (!r.accessible) return 2;                    // private bugs in the middle
-      if (isMine(r.assignee) && !terminal) return 0;  // mine + open: top
-      if (!terminal) return 1;                        // other open
-      return 3;                                       // closed: bottom
-    };
-
-    const rows = ids
-      .map(id => {
-        const cls = refs.get(id) ?? [];
-        const i = byId.get(id);
-        return {
-          id,
-          ref: `crbug/${id}`,
-          url: `https://issues.chromium.org/issues/${id}`,
-          title: i?.title ?? '(private or no access)',
-          status: i?.status ?? '',
-          priority: i?.priority ?? '',
-          severity: i?.severity ?? '',
-          component: i?.component ?? '',
-          assignee: i?.assignee ?? '',
-          reporter: i?.reporter ?? '',
-          mentionedInCLs: cls,
-          accessible: !!i,
-          mine: !!i && isMine(i.assignee),
-        };
-      })
-      .sort((a, b) => {
-        const ba = bucket(a), bb = bucket(b);
-        if (ba !== bb) return ba - bb;
-        // Within the same bucket, more recently referenced (= higher max CL number) first.
-        const aMax = Math.max(...a.mentionedInCLs, 0);
-        const bMax = Math.max(...b.mentionedInCLs, 0);
-        return bMax - aMax;
-      });
-
-    res.json({
-      email,
-      fetchedAt: new Date().toISOString(),
-      authMode: ready ? 'browser-cookie' : 'unauth',
-      count: rows.length,
-      summary: {
-        mine:         rows.filter(r => r.accessible && r.mine && !TERMINAL.has(r.status)).length,
-        openOther:    rows.filter(r => r.accessible && !r.mine && !TERMINAL.has(r.status)).length,
-        inaccessible: rows.filter(r => !r.accessible).length,
-        closed:       rows.filter(r => r.accessible && TERMINAL.has(r.status)).length,
-      },
-      rows,
-    });
-  } catch (err) {
-    res.status(502).json({ error: String(err) });
-  }
-});
 
 /**
  * GET /api/cl/:number/comments

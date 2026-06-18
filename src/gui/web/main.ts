@@ -1,16 +1,25 @@
 // Entry point: mounts the shell and wires all interactivity.
 
-import { createProject, fetchBugs, fetchComments, fetchHealth, fetchProjects, fetchSessions, fetchTools, fetchWork } from './backend.js';
+import { createProject, fetchComments, fetchHealth, fetchProjects, fetchSessions, fetchTools, fetchWork } from './backend.js';
 import type { Project } from './backend.js';
 import { $, $$, escapeHtml } from './dom.js';
 import { shellTemplate, workScaffoldTemplate } from './templates.js';
 import type { DomainKey, WorkRow } from './types.js';
+// pi-loom web tier: render the live workflow panel from PanelState (browser-safe subentry).
+import { renderPanelHTML, panelCSS } from 'pi-loom/web';
 
 function mount(): void {
   const app = $('#app');
   app.innerHTML = shellTemplate();
+  // Inject pi-loom's panel stylesheet once so workflow_panel frames render styled.
+  if (!document.getElementById('pl-panel-css')) {
+    const style = document.createElement('style');
+    style.id = 'pl-panel-css';
+    style.textContent = panelCSS;
+    document.head.appendChild(style);
+  }
   // Work (CLs/bugs) lives inside the chat domain; scaffold injected hidden so
-  // renderWorkRows/renderBugRows selectors keep working.
+  // renderWorkRows selectors keep working.
   document.querySelector('.screen[data-screen="chat"] .chat-wrap')?.insertAdjacentHTML('afterbegin', workScaffoldTemplate());
   wireNav();
   wireSoonButtons();
@@ -524,7 +533,6 @@ async function refreshSettings(): Promise<void> {
 // ─── Work view: tab switching (CLs / Bugs) ─────────────────────
 
 let _workTabsWired = false;
-let _bugsLoaded = false;
 
 function wireWorkTabs(): void {
   if (_workTabsWired) return;
@@ -537,69 +545,8 @@ function wireWorkTabs(): void {
       const key = t.dataset.tab;
       tabs.forEach(x => x.classList.toggle('active', x === t));
       panes.forEach(p => p.style.display = p.dataset.pane === key ? '' : 'none');
-      if (key === 'bugs' && !_bugsLoaded) void refreshBugsView();
     });
   });
-}
-
-async function refreshBugsView(): Promise<void> {
-  const pane = document.querySelector<HTMLElement>('.view[data-view="work"] .work-pane[data-pane="bugs"]');
-  if (!pane) return;
-  const meta = pane.querySelector<HTMLElement>('.bugs-meta');
-  if (meta) meta.textContent = 'loading bugs from your CLs…';
-  try {
-    const data = await fetchBugs(_currentEmail ?? undefined);
-    _bugsLoaded = true;
-    renderBugRows(pane, data);
-  } catch (err) {
-    if (meta) meta.textContent = `failed: ${String(err)}`;
-  }
-}
-
-function renderBugRows(pane: HTMLElement, data: { rows: any[]; authMode: string; count: number }): void {
-  pane.innerHTML = '';
-  const metaLine = document.createElement('div');
-  metaLine.className = 'bugs-meta';
-  if (data.authMode === 'unauth') {
-    metaLine.innerHTML =
-      `<b>${data.count}</b> bug${data.count === 1 ? '' : 's'} mentioned in your CLs ` +
-      `· no browser cookies found, titles hidden. Sign in to issues.chromium.org in Chrome to enrich.`;
-  } else {
-    const accessible = data.rows.filter(r => r.accessible).length;
-    metaLine.innerHTML =
-      `<b>${accessible}/${data.count}</b> bugs readable · auth: browser-cookie ` +
-      `(${data.count - accessible} private or unaccessible)`;
-  }
-  pane.appendChild(metaLine);
-
-  for (const b of data.rows) {
-    const row = document.createElement('div');
-    row.className = 'row row-bug';
-    row.dataset.url = b.url;
-    const pri = b.priority ? `<div class="bug-pri pri-${b.priority.toLowerCase()}">${escapeHtml(b.priority)}</div>` : `<div class="bug-pri"></div>`;
-    const stat = b.status ? `<div class="bug-stat">${escapeHtml(b.status)}</div>` : `<div class="bug-stat"></div>`;
-    const comp = b.component ? `<div class="bug-comp">${escapeHtml(b.component)}</div>` : `<div class="bug-comp"></div>`;
-    const titleHtml = b.accessible
-      ? escapeHtml(b.title)
-      : `<span class="bug-private">${escapeHtml(b.title)}</span>`;
-    const cls = b.mentionedInCLs.slice(0, 3).map((n: number) => `cl/${n}`).join(' · ');
-    row.innerHTML = `
-      <div class="ref">${escapeHtml(b.ref)}</div>
-      ${pri}
-      ${stat}
-      <div class="title">${titleHtml}</div>
-      ${comp}
-      <div class="bug-cls">${escapeHtml(cls)}</div>
-    `;
-    row.addEventListener('click', () => window.open(b.url, '_blank', 'noopener'));
-    pane.appendChild(row);
-  }
-  if (data.rows.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'bugs-meta';
-    empty.textContent = 'No bug references found in your CL commit messages.';
-    pane.appendChild(empty);
-  }
 }
 
 // ─── tab navigation ─────────────────────────────────────────────
@@ -963,7 +910,11 @@ function appendAgentMessage(): AgentHandle {
       const b = document.createElement('b');
       b.textContent = toolName;
       t.appendChild(b);
-      body.insertBefore(t, thinking);
+      // Insert before the thinking dots when they're still present; once they've
+      // been removed (text already streamed, e.g. a workflow narrates then calls
+      // a tool), insertBefore(t, thinking) would throw — fall back to append.
+      if (thinking.parentNode === body) body.insertBefore(t, thinking);
+      else body.appendChild(t);
       scrollChatToBottom();
       return t;
     },
@@ -986,6 +937,7 @@ async function sendPrompt(text: string): Promise<void> {
   // The streamed text accumulates into a single <p>, created lazily once the
   // first real token arrives (so the thinking dots show until then).
   let textParagraph: HTMLParagraphElement | null = null;
+  let workflowPanel: HTMLDivElement | null = null;
   let wroteText = false;
   const writer = (chunk: string) => {
     agent.stopThinking();
@@ -1011,6 +963,24 @@ async function sendPrompt(text: string): Promise<void> {
           break;
         case 'tool_end':
           break;
+        case 'workflow_panel': {
+          agent.stopThinking();
+          let panel: HTMLDivElement | null = workflowPanel;
+          if (!panel) {
+            panel = document.createElement('div');
+            panel.className = 'workflow-panel';
+            // Pin the panel to the TOP of the assistant message so it stays put
+            // (the synthesized answer streams in below it) instead of being
+            // shoved down as text arrives — matches Claude's workflow layout.
+            agent.body.prepend(panel);
+            workflowPanel = panel;
+          }
+          // Re-render in place. Don't force-scroll on every panel frame; only the
+          // streaming answer text scrolls (see writer), so the panel updating its
+          // agent rows doesn't make the whole chat jump.
+          panel.innerHTML = renderPanelHTML(ev.state);
+          break;
+        }
         case 'delta':
           writer(ev.text);
           break;

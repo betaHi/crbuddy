@@ -1,4 +1,4 @@
-// Gerrit REST API client. No auth needed for public Chromium data.
+// Gerrit REST API client. No auth needed for public Gerrit data.
 //
 // Gerrit responses are prefixed with ")]}'\n" to defeat JSON-hijacking;
 // we strip that before parsing. See:
@@ -146,7 +146,7 @@ type RevisionDetail = {
 /**
  * Fetch everything needed to review a CL in one call: subject, status, commit
  * message, the changed-file list (with per-file +/-), and any unresolved review
- * comments. Public Chromium data — no auth. Used by the `gerrit_get_cl` tool.
+ * comments. Public Gerrit data — no auth. Used by the `gerrit_get_cl` tool.
  */
 export async function getChangeForReview(changeNumber: number | string): Promise<ChangeForReview> {
   const change = await get<GerritChange & { revisions?: Record<string, RevisionDetail> }>(

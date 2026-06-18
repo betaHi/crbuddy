@@ -72,7 +72,7 @@ src/server/index.ts   /api/chat 调 chat/session，收 conversationId；启动 h
 设计原则：**单一职责 + 易扩展**。
 - 换模型 / thinkingLevel → `runtime.ts`（或运行时 `setModel`）
 - 改助手性格 / 工具指引 → `prompt.ts`
-- 加工具（Chromium 能力）→ `tools.ts` 加一个 ToolDefinition，其它不动
+- 加工具（新能力）→ `tools.ts` 加一个 ToolDefinition，其它不动
 - 加角色路由 → `session.ts` 按 conversationId 选不同 prompt/tools
 
 ---
@@ -164,7 +164,7 @@ Browser：气泡里 token 逐字出现，工具调用显示为 chip
 
 | 想加什么 | 改哪里 | 不碰什么 |
 |---|---|---|
-| 更多 Chromium 工具（查 bug、跑 try job…） | `tools.ts` 加 ToolDefinition | 通用聊天体验 |
+| 更多工具（查数据、跑外部 API…） | `tools.ts` 加 ToolDefinition | 通用聊天体验 |
 | skill（SKILL.md 发现） | runtime 把 `noSkills:false` + 指技能目录 | 工具、prompt |
 | 多角色（@reviewer 等） | `session.ts` 按 conversationId 选 prompt/tools | runtime |
 | 换模型 / thinking 深浅 | `runtime.ts` 或运行时 `setModel` | 其它全部 |

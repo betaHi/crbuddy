@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// crbuddy — A virtual Chromium team in your terminal.
+// crbuddy — A personal AI workspace in your browser.
 // Entry point. Real logic lives in ../dist (built from src/).
 
 const args = process.argv.slice(2);
 const cmd = args[0];
 
-const HELP = `crbuddy — A virtual Chromium team in your terminal.
+const HELP = `crbuddy — A personal AI workspace in your browser.
 
 Usage:
   crbuddy init                 One-time setup (API key, checkout path, creds)

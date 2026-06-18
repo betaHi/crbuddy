@@ -16,7 +16,7 @@
  * client construction (see openai/internal/shims.js `getDefaultFetch`). So we
  * patch the global fetch once at startup: for `text/event-stream` responses we
  * splice in a transform that drops empty `data:` frames and passes everything
- * else through byte-for-byte. Non-SSE requests (Gerrit, Issue Tracker, the
+ * else through byte-for-byte. Non-SSE requests (Gerrit, the
  * bridge's /v1/models) are returned untouched.
  *
  * This keeps the fix entirely in crbuddy — no patching of node_modules, and it

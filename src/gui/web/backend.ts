@@ -2,6 +2,7 @@
 // All routes are served by src/server/index.ts, proxied from vite in dev.
 
 import type { WorkRow } from './types.js';
+import type { PanelState } from 'pi-loom/web';
 
 export interface WorkResponse {
   email: string;
@@ -43,38 +44,6 @@ export async function fetchComments(clNumber: number): Promise<CommentItem[]> {
   if (!r.ok) throw new Error(`/api/cl/${clNumber}/comments ${r.status}`);
   const j = (await r.json()) as { comments: CommentItem[] };
   return j.comments;
-}
-
-export interface BugRow {
-  id: number;
-  ref: string;
-  url: string;
-  title: string;
-  status: string;
-  priority: string;
-  severity: string;
-  component: string;
-  assignee: string;
-  reporter: string;
-  mentionedInCLs: number[];
-  accessible: boolean;
-  mine: boolean;
-}
-
-export interface BugsResponse {
-  email: string;
-  fetchedAt: string;
-  authMode: 'browser-cookie' | 'unauth';
-  count: number;
-  summary?: { mine: number; openOther: number; inaccessible: number; closed: number };
-  rows: BugRow[];
-}
-
-export async function fetchBugs(email?: string): Promise<BugsResponse> {
-  const url = email ? `/api/bugs?email=${encodeURIComponent(email)}` : '/api/bugs';
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`/api/bugs ${r.status}`);
-  return (await r.json()) as BugsResponse;
 }
 
 export interface SessionSummary {
@@ -181,6 +150,7 @@ export type ChatEvent =
   | { kind: 'delta'; text: string }
   | { kind: 'tool'; name: string; args?: string }
   | { kind: 'tool_end'; name: string; ok: boolean }
+  | { kind: 'workflow_panel'; state: PanelState }
   | { kind: 'done' }
   | { kind: 'error'; message: string };
 

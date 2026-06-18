@@ -6,9 +6,9 @@
 
 A local, single-user **AI workspace in the browser**. Its core is a
 general-purpose chat assistant with multi-turn memory (built on pi's
-`createAgentSession`). Around it, Chromium dev context is wired in: it can
-fetch and review Gerrit CLs, and surface your CLs, bugs, and review comments.
-It's built to grow into user-defined agents and skills.
+`createAgentSession`), and around it grow tools, multi-agent orchestration, and
+automation. One tool can fetch and review Gerrit CLs. Built to grow into
+user-defined agents and skills.
 
 One developer, local-first, no SaaS.
 
@@ -26,13 +26,12 @@ One developer, local-first, no SaaS.
   `ANTHROPIC_BASE_URL`. Conversations are disk-backed (SessionManager), so chat
   survives a restart. Built-in file tools are OFF; only safe read-only custom
   tools are on (e.g. `gerrit_get_cl`).
-- Gerrit REST (unauthenticated) for CLs/comments. Issue Tracker via the
-  signed-in browser's cookies (no OAuth).
+- Gerrit REST (unauthenticated) for CL data/comments, behind the gerrit_get_cl tool.
 
 ## Config (env vars only — never in source)
 
 - `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` (or `ANTHROPIC_API_KEY`) / `ANTHROPIC_MODEL`
-- `CRBUDDY_EMAIL` — your Chromium identity, to load My work / Bugs
+- `CRBUDDY_EMAIL` — a Gerrit email, to load the My work CL list (optional)
 
 ## Layout
 
@@ -40,7 +39,7 @@ One developer, local-first, no SaaS.
 src/server/         Express API
   index.ts          all /api/* routes
   chat/             runtime.ts · session.ts · prompt.ts · tools.ts · events.ts · sse-fix.ts
-  clients/          gerrit.ts · issuetracker.ts · browser-cookies.ts
+  clients/          gerrit.ts
 src/gui/web/        browser app
   main.ts  backend.ts  templates.ts  styles.css  dom.ts  types.ts  index.html
 ```

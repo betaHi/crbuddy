@@ -32,18 +32,15 @@ unresolved-comments so the model reviews the real change instead of saying "I
 can't open links". Model + effort switch in place via `setModel` /
 `setThinkingLevel` without losing memory.
 
-**My work (Chromium data).** The GUI renders real Gerrit CL data for whoever's
+**My work (Gerrit data).** The GUI renders real Gerrit CL data for whoever's
 email is entered in the work view (or `CRBUDDY_EMAIL`). Groups CLs by status
 (review queue → open → reviewed → merged → abandoned), absolute dates, click
-through to Gerrit, inline unresolved-comments drawer. Bugs via Issue Tracker
-using local browser cookies (no OAuth).
+through to Gerrit, inline unresolved-comments drawer.
 
 ### Completed (highlights)
 - GUI at `src/gui/web/` (vanilla TS, Vite); Express API at `src/server/`.
 - Gerrit REST client (`clients/gerrit.ts`, unauth; XSSI-stripped; 429 backoff).
   `getChangeForReview()` packages a CL for review.
-- Issue Tracker client (`clients/issuetracker.ts`) via `clients/browser-cookies.ts`
-  (reads Chrome/Edge cookies, builds SAPISIDHASH — no OAuth).
 - **Chat on createAgentSession** (`src/server/chat/`):
   - `runtime.ts` — bridge-as-provider, `createChatSession()`, disk SessionManager,
     `applySessionModelEffort()`, `listModels()`, `listPersistedSessions()`.
@@ -70,7 +67,7 @@ are fixed and re-verified.
 - **Skills** (SKILL.md discovery) — loader is wired with `noSkills:true`; flip on
   + point at a skills dir to enable. This is the natural next step toward the
   "workspace that grows skills / agents / memory / self-evolution" goal.
-- More Chromium tools (query bugs, gitiles readFile/log, codesearch via Gerrit
+- More read-only tools (gitiles readFile/log, codesearch via Gerrit
   `file:`) — same pattern as `gerrit_get_cl`, add to `tools.ts`.
 - Sessions tab UI polish on top of the now-real persisted history.
 - Multi-role routing (pick prompt/tools per conversation).
@@ -89,7 +86,7 @@ Concrete sequence:
    `session.getToolDefinition(...)` / shows up for `/skill:name`.
 3. Decide how skills surface in the UI (a "Skills" area, or `/`-commands in the
    composer). Keep file tools OFF; skills should compose safe tools only.
-4. Then add the next read-only Chromium tool (gitiles `readFile`) as a second
+4. Then add the next read-only tool (gitiles `readFile`) as a second
    `tools.ts` entry to prove the multi-tool path.
 
 Everything below (§3+) is older history kept for reference; trust §1 for the
@@ -126,8 +123,6 @@ crbuddy/
         │   └── sse-fix.ts       strip bridge empty-data keepalive frames
         └── clients/
             ├── gerrit.ts        Gerrit REST (unauth) + getChangeForReview + 429 backoff
-            ├── issuetracker.ts  Issue Tracker via browser cookies
-            └── browser-cookies.ts  read Chrome/Edge cookies → SAPISIDHASH
 ```
 
 ---
@@ -138,12 +133,10 @@ crbuddy/
 |--------------------------------|--------------------------------------------|-------------|
 | Agent runtime                  | **`pi-coding-agent` SDK** (this session)   | — settled |
 | OAuth client registration      | Skip for v0.1; sign-in stays mock          | beta/v0.2 |
-| Issue Tracker auth             | Skip in v0.1 (needs OAuth)                 | v0.2 |
 | Where user identity lives      | `CRBUDDY_EMAIL` env var → `~/.crbuddy/config.json` later | T-101 |
 | Session storage                | pi `SessionManager` JSONL files, not custom SQLite | — settled |
 
-Why skip OAuth now: public Chromium Gerrit data works without auth, and the
-real Issue Tracker (which would need OAuth) is a v0.2 target anyway.
+Why skip OAuth now: public Gerrit data works without auth.
 
 Why pi over raw Anthropic SDK: matches our exact needs (sessions, tools,
 streaming, steer/followUp) without writing them ourselves; MIT; active;
@@ -253,7 +246,7 @@ When switching machines, before you start:
 - [ ] `git pull` (note: pushes are off until we explicitly want to).
 - [ ] Read this file top to bottom.
 - [ ] `npm install` (in case deps changed).
-- [ ] `export CRBUDDY_EMAIL=<your-chromium-email>` in your shell rc, or pass per-command.
+- [ ] `export CRBUDDY_EMAIL=<your-gerrit-email>` in your shell rc, or pass per-command.
 - [ ] `export ANTHROPIC_API_KEY=...` once we start §2.
 - [ ] Run §6 verification commands; everything listed should still pass.
 - [ ] Look at §2 — that is your starting point.
@@ -272,8 +265,5 @@ When stopping work, before you commit:
 ## 8. Useful links
 
 - pi agent toolkit: <https://github.com/earendil-works/pi> · docs <https://pi.dev/docs/latest>
-- Chromium Gerrit: <https://chromium-review.googlesource.com>
+- Gerrit (default host): <https://chromium-review.googlesource.com>
 - Gerrit REST docs: <https://gerrit-review.googlesource.com/Documentation/rest-api.html>
-- Chromium Code Search: <https://source.chromium.org>
-- Chromium Issue Tracker: <https://issues.chromium.org>
-- depot_tools: <https://www.chromium.org/developers/how-tos/install-depot-tools/>

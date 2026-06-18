@@ -1,9 +1,8 @@
 {
   "name": "crbuddy",
   "version": "0.0.1",
-  "description": "A virtual Chromium team in your terminal.",
+  "description": "A personal AI workspace — chat at the core, with tools, orchestration, and automation.",
   "keywords": [
-    "chromium",
     "ai",
     "agent",
     "developer-tools",
@@ -45,11 +44,10 @@
     "@earendil-works/pi-agent-core": "^0.77.0",
     "@earendil-works/pi-ai": "^0.77.0",
     "@earendil-works/pi-coding-agent": "^0.77.0",
-    "better-sqlite3": "^12.10.0",
-    "express": "^4.19.2"
+    "express": "^4.19.2",
+    "pi-loom": "^0.0.1"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
     "@types/express": "^4.17.21",
     "@types/node": "^20.11.30",
     "concurrently": "^8.2.2",
